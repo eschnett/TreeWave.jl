@@ -173,6 +173,11 @@ Each is the rule; the `CODE.md` section named after it has the reason.
   measure `unified(u, fs, schedule)`, never a solve's raw state, and a
   count takes `primaries = true` ("Centerings"). On the ball a nonzero
   dissipation needs `G = 2` ("The seven-patch ball").
+- **A reduced ball's oracle is its `full`, not a fresh `SevenPatchBall`**:
+  `full` carries the tie rule between two shells (TreeMultiPatch's
+  `ties`) the symmetry keeps. On closed blocks stage A makes the rule
+  invisible in a run, but the oracle stays the one the layout defines
+  ("The seven-patch ball").
 - **The metric is filled at every stored point, never exchanged**:
   `fill_stored!`, not `fill_by_coordinates!`, which fills the owned
   points only ("The Laplacian through the metric").
