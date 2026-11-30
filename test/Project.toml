@@ -9,8 +9,8 @@ TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
 TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 
 [sources]
-TreeMultiPatch = {path = "/private/tmp/claude-505/-Users-eschnett-src-jl-TreeAMR--claude-worktrees-reverent-payne-9221bc/8b9accf7-9dd2-48a7-8409-190287cb29e0/scratchpad/tmp-m21"}
-TreeAMR = {path = "/Users/eschnett/src/jl/TreeAMR/.claude/worktrees/reverent-payne-9221bc"}
+TreeMultiPatch = {url = "https://github.com/eschnett/TreeMultiPatch.jl", rev = "eschnett-claude/m21-closed-blocks"}
+TreeAMR = {url = "https://github.com/eschnett/TreeAMR.jl", rev = "eschnett-claude/m21-closed-blocks-infra-ab7b8b"}
 
 [compat]
 MultiFloats = "3"
