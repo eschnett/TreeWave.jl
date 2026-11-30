@@ -282,14 +282,11 @@ Match TreeAMR's style, since the two are read together:
   script too: nothing in the suite or CI compares them ("Driving a run
   from a script").
 - `bin/output/` is gitignored; the viewer writes PNGs there.
-- **TreeMultiPatch is not registered yet**: `Project.toml` and
-  `test/Project.toml` take it from its GitHub `main` through `[sources]`
-  (on the branch `eschnett-claude/m21-closed-blocks`, TreeAMR from its M21
-  branch too, until TreeAMR releases M21),
-  and `bin/` inherits that through its path to the package. Registering
-  it is TreeAMR's M20 step 6, after which the entries give way to the
-  `[compat]` bound; a release of TreeWave waits for that, since General
-  refuses a package whose dependency it does not have.
+- **TreeAMR and TreeMultiPatch come from General**, bounded by
+  `[compat]` alone: no `[sources]` entry in `Project.toml`,
+  `test/Project.toml` or `bin/Project.toml` but `bin/`'s path to the
+  package. A branch that needs an unreleased version of either takes it
+  through `[sources]` until the release, and removes the entry with it.
 - `main` is committed and published: `origin` is
   `git@github.com:eschnett/TreeWave.jl.git`, and `main` tracks it. Work on a
   branch; do not push, open a pull request, or merge to `main` without being

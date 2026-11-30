@@ -10,11 +10,6 @@
 # and not two to keep in step. The same holds for the two ODE packages:
 # the viewers own their time loops and call the solver themselves, and
 # the versions are the ones the package's `[compat]` admits.
-#
-# Until TreeAMR 0.3.1, which carries its M21, is registered, TreeAMR comes
-# from its M21 branch here as in the root project: a direct dependency
-# without a source is taken from the registry, whatever the root's
-# `[sources]` say. The entry goes with the root's.
 
 [deps]
 CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
@@ -27,4 +22,3 @@ TreeWave = "6acacbb1-3a21-4f63-beb8-8f5fda648e50"
 
 [sources]
 TreeWave = {path = ".."}
-TreeAMR = {url = "https://github.com/eschnett/TreeAMR.jl", rev = "eschnett-claude/m21-closed-blocks-infra-ab7b8b"}
