@@ -284,8 +284,8 @@ Match TreeAMR's style, since the two are read together:
 - `bin/output/` is gitignored; the viewer writes PNGs there.
 - **TreeMultiPatch is not registered yet**: `Project.toml` and
   `test/Project.toml` take it from its GitHub `main` through `[sources]`
-  (on the branch `eschnett-claude/m21-closed-blocks`, it and TreeAMR from
-  their M21 branches, until TreeAMR releases M21),
+  (on the branch `eschnett-claude/m21-closed-blocks`, TreeAMR from its M21
+  branch too, until TreeAMR releases M21),
   and `bin/` inherits that through its path to the package. Registering
   it is TreeAMR's M20 step 6, after which the entries give way to the
   `[compat]` bound; a release of TreeWave waits for that, since General
