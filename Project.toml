@@ -1,6 +1,6 @@
 name = "TreeWave"
 uuid = "6acacbb1-3a21-4f63-beb8-8f5fda648e50"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Erik Schnetter <schnetter@gmail.com>"]
 
 [deps]
@@ -21,6 +21,6 @@ OrdinaryDiffEqLowOrderRK = "2.2.5"
 Random = "1"
 SciMLBase = "3.50.1"
 SpecialFunctions = "2"
-TreeAMR = "0.3"
-TreeMultiPatch = "0.1"
+TreeAMR = "0.3.1"
+TreeMultiPatch = "0.1.1"
 julia = "1.13"
