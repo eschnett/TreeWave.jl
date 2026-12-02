@@ -24,24 +24,25 @@ testfile(name, seconds, tier=:quick; spawns=false) = (; name, seconds, tier, spa
 
 # Every test file, in the order a single process runs them. The seconds
 # are the gate tier's, each file alone in a process under
-# `--check-bounds=yes` at one thread on Symmetry (CODE.md, "Tests", has
-# the job); they need refreshing only when the groups come out badly
-# unbalanced.
-const TEST_FILES = [testfile("refinement_tests", 30),
-                    testfile("sinewave_tests", 60),
-                    testfile("supergaussian_tests", 30),
-                    testfile("blast_tests", 60),
-                    testfile("sinewave_cell_tests", 60, :gate),
-                    testfile("supergaussian_cell_tests", 30, :gate),
-                    testfile("blast_cell_tests", 60, :gate),
-                    testfile("patch_tests", 60),
-                    testfile("ball_tests", 60),
-                    testfile("ball_reduced_tests", 60),
-                    testfile("ball_refined_tests", 60, :gate),
-                    testfile("unified_tests", 60),
-                    testfile("type_tests", 60),
-                    testfile("device_tests", 60),
-                    testfile("threading_tests", 30; spawns=true)]
+# `--check-bounds=yes` at one thread on Symmetry (an EPYC 7543 node, the
+# gate's run of job 623906, 2026-12-02), which is close to what a GitHub
+# runner takes; the laptop without bounds checks takes half. They need
+# refreshing only when the groups come out badly unbalanced.
+const TEST_FILES = [testfile("refinement_tests", 21),
+                    testfile("sinewave_tests", 49),
+                    testfile("supergaussian_tests", 26),
+                    testfile("blast_tests", 28),
+                    testfile("sinewave_cell_tests", 44, :gate),
+                    testfile("supergaussian_cell_tests", 25, :gate),
+                    testfile("blast_cell_tests", 23, :gate),
+                    testfile("patch_tests", 24),
+                    testfile("ball_tests", 152),
+                    testfile("ball_reduced_tests", 170),
+                    testfile("ball_refined_tests", 312, :gate),
+                    testfile("unified_tests", 76),
+                    testfile("type_tests", 94),
+                    testfile("device_tests", 37),
+                    testfile("threading_tests", 82; spawns=true)]
 
 # The files this run's tier holds, and those it leaves out.
 tier_files() = filter(f -> tier_runs(f.tier), TEST_FILES)
