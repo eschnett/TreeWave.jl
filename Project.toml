@@ -1,6 +1,6 @@
 name = "TreeWave"
 uuid = "6acacbb1-3a21-4f63-beb8-8f5fda648e50"
-version = "0.1.1"
+version = "0.2.0"
 authors = ["Erik Schnetter <schnetter@gmail.com>"]
 
 [deps]

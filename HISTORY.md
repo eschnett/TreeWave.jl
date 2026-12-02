@@ -209,6 +209,9 @@ in TreeGeneralizedHarmonic a recorded state was never settled.
   went to `"0.3.3"` and the extra fill was dropped.
 - `unified` is gone, from the exports too, and so is `patch_evolve`'s
   closing settle; the drivers read the integrator's state as it is.
+- The version went from 0.1.1 to 0.2.0: removing an exported name, and
+  requiring `wall_rate` of a `PatchWaveProblem` whose hook prescribes
+  the wall, break callers, which in a `0.x` series is a minor bump.
 - `test/unified_tests.jl` checks the rule after every RK4 step at zero
   tolerance with TreeAMR's `isunified` (0.3.3). TreeAMR's
   other change of that day, stage P projecting every patch's copy on a
