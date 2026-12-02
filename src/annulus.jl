@@ -158,8 +158,7 @@ function annulus_errors(::Type{T}=Float64; N, roots=(2, 1), r0=1, r1=2, m::Integ
     k = annulus_wavenumber(m, n, r0, r1)
 
     fill_by_coordinates!(annulus_exact(layout, m, k, 0), fs)
-    u0 = statevector(fs)
-    gather!(u0, fs)
+    u0 = initial_state(fs, problem.schedule)
 
     t_end = tend === nothing ? T(π / 2 * max(m, 1) / k) : T(tend)
     nsteps = ceilint(t_end / patch_timestep(problem; cfl=cfl))
@@ -171,7 +170,7 @@ function annulus_errors(::Type{T}=Float64; N, roots=(2, 1), r0=1, r1=2, m::Integ
     fill_by_coordinates!(annulus_exact(layout, m, k, t_end), exact)
     uexact = statevector(exact)
     gather!(uexact, exact)
-    err = unified(sol.u[end], fs, problem.schedule) .- uexact
+    err = sol.u[end] .- uexact
 
     # `√g`-weighted, through the square root of `√g` at each owned point
     # as a state vector of `fs`'s layout: the norm of `w e` over the norm

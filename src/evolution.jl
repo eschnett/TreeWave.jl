@@ -76,28 +76,36 @@ function WaveProblem(fs::FieldSet{T,D}, schedule) where {T,D}
         fs, schedule, spacings, Val(D), Val(G))
 end
 
+# The last line keeps the rule that every stored state is unified
+# (TreeAMR's, 2026-12-01; "The right-hand-side contract" in `CODE.md`):
+# the kernel writes every copy of a shared point from its own block's
+# stencil, and `unify!` gives the secondaries of `du` their primary's
+# value, so a state that starts unified stays so bit for bit under an
+# explicit Runge–Kutta step. On a cell-centred set it does nothing.
 function wave_rhs!(du, u, p, t)
     scatter!(p.fs, u)
     fill_ghosts!(p.fs, p.schedule)
     map_blocks!(wave_rhs_kernel!, p.fs, statearray(du, p.fs), p.fs.work,
                 p.spacings, p.valD, p.valG)
+    unify!(du, p.fs, p.schedule)
     return nothing
 end
 
 """
-    unified(u, fs, schedule)
+    initial_state(fs, schedule)
 
-A copy of the state vector `u` of `fs` with every secondary copy of a
-shared point given its primary's value (TreeAMR's `unify!`). A
-vertex-centred block holds both face planes (TreeAMR 0.3), so a point on
-a block face has a copy on every block holding it, and the integrator
-carries each copy along with its own right-hand side; the fill gives the
-copies one value before anything reads them, but the state vector the
-integrator returns still holds the secondaries as integrated. What is
-measured or handed on is the state as the mesh sees it, so the drivers
-unify before taking an error or a norm.
+The state vector of `fs`'s owned points, unified: `gather!` and then
+TreeAMR's `unify!`, for initial data, which `fill_by_coordinates!` writes
+from each copy's own position. Every state is unified at all times
+(TreeAMR's rule, 2026-12-01), and data written from positions need not
+be: a point's copies across a periodic wrap are at different positions,
+and data that is not periodic to the last bit disagrees there.
 """
-unified(u, fs, schedule) = unify!(copy(u), fs, schedule)
+function initial_state(fs, schedule)
+    u = statevector(fs)
+    gather!(u, fs)
+    return unify!(u, fs, schedule)
+end
 
 """Least-squares convergence rate of `errs` against spacings `hs`."""
 function convergence_rate(hs, errs)

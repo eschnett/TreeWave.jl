@@ -116,8 +116,7 @@ function benchmark_phases(::Type{T}, ::Val{D}; N, roots, G=2,
 
     initial = pulse_exact(D, L, x0, σ, zero(T))
     fill_by_coordinates!(initial, fs)
-    u = statevector(fs)
-    gather!(u, fs)
+    u = initial_state(fs, schedule)
     du = similar(u)
     dt = cfl * minimum_spacing(forest)
 

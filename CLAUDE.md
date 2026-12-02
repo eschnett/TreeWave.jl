@@ -169,10 +169,18 @@ Each is the rule; the `CODE.md` section named after it has the reason.
   cell-centred comparison on patches, unlike the flat box, and
   `PatchWaveProblem` refuses one ("Patches").
 - **A vertex-centred block holds its closed box** (TreeAMR 0.3): the
-  right-hand side evolves every copy of a shared point, the drivers
-  measure `unified(u, fs, schedule)`, never a solve's raw state, and a
-  count takes `primaries = true` ("Centerings"). On the ball a nonzero
+  right-hand side evolves every copy of a shared point, and a count
+  takes `primaries = true` ("Centerings"). On the ball a nonzero
   dissipation needs `G = 2` ("The seven-patch ball").
+- **Every stored state is unified at all times** (TreeAMR's rule,
+  2026-12-01). Every right-hand side ends with `unify!(du, fs,
+  schedule)`; every other writer unifies after it writes — initial data
+  through `initial_state`, a regrid through a fill with the rebuilt
+  schedule before the next `gather!`, the ball's data through
+  `settled_state`. Never settle a state before reading it instead. At a
+  prescribed wall `du` is the hook's rate, written before the `unify!`
+  (`wall_rate`). `test/unified_tests.jl` is the only thing that notices
+  a writer that skips this ("The right-hand-side contract").
 - **A reduced ball's oracle is its `full`, not a fresh `SevenPatchBall`**:
   `full` carries the tie rule between two shells (TreeMultiPatch's
   `ties`) the symmetry keeps. On closed blocks stage A makes the rule

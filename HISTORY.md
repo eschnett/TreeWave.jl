@@ -24,6 +24,7 @@ layouts — and, as its other half, conservation at coarse-fine faces
 - [Centerings](#centerings)
   - [What the M8 port changed](#what-the-m8-port-changed)
   - [Closed blocks](#closed-blocks)
+  - [Every stored state unified](#every-stored-state-unified)
 - [Patches](#patches)
   - [M20 step 3: the annulus](#m20-step-3-the-annulus)
   - [M20 step 5: the seven-patch ball](#m20-step-5-the-seven-patch-ball)
@@ -181,6 +182,55 @@ holding it; the appendix of M20, the derived high wall point and the
 
 The numbers under "Measured results" in `CODE.md` were not measured
 again for the port; the suite's asserted rates hold.
+
+### Every stored state unified
+
+Erik's decision of 2026-12-01, TreeAMR's `docs/src/unified.md`: every
+state an application stores is unified at all times, every copy of a
+shared point holding the value the fill would give it. It replaces the
+convention of 2026-11-27, "settle or `unify!` a state before reading
+it", which the drivers followed through `unified(u, fs, schedule)`, a
+`unify!` on a copy, and the ball through a fill and a `gather!` at the
+end of `patch_evolve`. That convention was nothing anyone enforced, and
+in TreeGeneralizedHarmonic a recorded state was never settled.
+
+- Both right-hand sides end with `unify!(du, fs, schedule)`. On patches,
+  where the ball's hooks are `wall = :prescribed`, `du` on the sphere is
+  first the hook's rate (`wall_rate`, `hook_rate`), since `unify!` runs
+  no hook; the wall is found once as the points a fill with a hook of
+  ones writes (`prescribed_walls`).
+- Initial data is unified on writing: `initial_state` (`gather!`, then
+  `unify!`) on the flat box and the annulus, `settled_state` (a fill with
+  the hook, then `gather!`) for the ball's exact and random data. The
+  adaptive drivers and the viewers fill after rebuilding the schedule on
+  a regrid, before the next `gather!`. The change was written against
+  TreeAMR 0.3.2 and filled after `adapt_to_initial_data!` too; 0.3.3,
+  released the same day, ends that function with a fill, so the bound
+  went to `"0.3.3"` and the extra fill was dropped.
+- `unified` is gone, from the exports too, and so is `patch_evolve`'s
+  closing settle; the drivers read the integrator's state as it is.
+- `test/unified_tests.jl` checks the rule after every RK4 step at zero
+  tolerance with TreeAMR's `isunified` (0.3.3). TreeAMR's
+  other change of that day, stage P projecting every patch's copy on a
+  mirror plane at an interpolated glue, does not reach this package: `u`
+  and `v` are even, and an even variable is not projected.
+
+Every number the drivers measure was the same to the 11 digits printed,
+`HEAD` (8cbc626) against the change, on the CPU at one thread: the
+sine wave in 1D at `N = 8, 16, 32` and in 2D, cell-centred too; the
+annulus at `N = 8, 16`; the ball's L2, L∞ and near-glue L∞ at `N = 8,
+16` with and without dissipation; the ball's energies to `t = 40`; the
+pulse's and the blast wave's worst error, tracking, coverage and block
+count. That is what the rule's argument predicts: the trajectory is the
+one settled at the end, to rounding, and the drivers already measured a
+settled state. Only numbers that are rounding to begin with moved: the
+quarter turn's asymmetry at `N = 8`, `t = 2`, 9.4e-16 → 7.8e-16, and
+the octant against its full ball 4.3e-14 → 3.5e-14 of a scale of 8.8.
+On the sphere the state is now the hook's integrated rate rather than
+the hook's value, 6e-10 apart at `dt = 1/32` in the unified test, below
+the scheme's error by six orders. On TreeAMR 0.3.3, without the fill
+after `adapt_to_initial_data!`, every one of these numbers is the same
+bit for bit as on 0.3.2 with it.
 
 ## Patches
 
@@ -487,7 +537,11 @@ TreeAMR release so far admits only `0.9.42-0.9` and `1`. It was
 `"0.2.6"` until 2026-11-25, when TreeAMR 0.2.12 was registered with
 the ghosts interpolated across a glue that the seven-patch ball (TreeAMR's
 M20 step 5) needs; the `[sources]` path to TreeAMR's M20 checkout, which
-the ball had used until then, went with it.
+the ball had used until then, went with it. It was `"0.3.1"` from
+2026-11-30, when closed blocks (TreeAMR's M22) and M21 were registered
+and both packages came from General, until 2026-12-01, when TreeAMR 0.3.3
+added `isunified` and ended `adapt_to_initial_data!` with a fill ([Every
+stored state unified](#every-stored-state-unified)).
 
 ### From two branch pins to one bound
 

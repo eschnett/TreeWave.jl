@@ -69,6 +69,34 @@ end
     (ξ, p, δ) -> PlaneWaveOn(h.layout, h.wave, oftype(ξ[1], t))(ξ, p)));
     wall=:prescribed)
 
+# The time derivative of a plane wave, or of a sum of them at one `ω`, at
+# the physical point `x`: `(∂ₜu, ∂ₜv) = (v, -ω² u)`.
+@inline function plane_wave_rate(w, x, t)
+    u, v = plane_wave(w, x, t)
+    return (v, -w.ω^2 * u)
+end
+
+# The hook's time derivative at logical `ξ` of patch `p`, which the
+# right-hand side writes into `du` on the outer sphere (`wall_rate` of
+# [`PatchWaveProblem`](@ref)).
+struct PlaneWaveRate{L,W,T}
+    layout::L
+    wave::W
+    t::T
+end
+
+@inline (s::PlaneWaveRate)(ξ, p) =
+    oftype.(ξ[1], plane_wave_rate(s.wave, chart_map(s.layout, ξ, p), s.t))
+
+"""
+    hook_rate(hook)
+
+The `wall_rate` of [`PatchWaveProblem`](@ref) for one of the ball's
+hooks: a function of the time returning the hook's time derivative on
+the wall, `(ξ, p) -> (∂ₜu, ∂ₜv)`.
+"""
+hook_rate(h::PlaneWaveHook) = t -> PlaneWaveRate(h.layout, h.wave, t)
+
 """
     SymmetricWave(wave::PlaneWave, mirrors, turn)
 
@@ -114,6 +142,9 @@ end
 zero_hook(t) = CellBoundary(AllVariables((x, δ) -> (zero(x[1]), zero(x[1])));
                             wall=:prescribed)
 
+# Constant data: nothing moves on the wall.
+hook_rate(::typeof(zero_hook)) = t -> (ξ, p) -> (zero(ξ[1]), zero(ξ[1]))
+
 """
     ball_problem([T]; N, roots=(1, 1), Lc=1, R1=3, G=2, glue=4,
                  dissipation=1/2, boundary, symmetry=nothing, refine=nothing,
@@ -124,7 +155,9 @@ The wave equation on the seven-patch ball `SevenPatchBall(Lc, R1, roots)`,
 ghost width `G` and Kreiss–Oliger `dissipation`: a [`PatchWaveProblem`](@ref)
 and its layout. `boundary(layout)` gives the hook's function of the
 time: `layout -> PlaneWaveHook(layout, wave)` for a plane wave's
-Dirichlet data, `_ -> zero_hook` for the closed ball.
+Dirichlet data, `_ -> zero_hook` for the closed ball. Both prescribe the
+sphere, so the problem also takes the hook's rate there, `hook_rate`,
+which another hook would need a method of.
 
 The interpolation order is the scheme's to say: a second derivative of
 order 2 needs ghosts exact to degree 3, `glue = 4`, and a 4-point stencil
@@ -157,8 +190,9 @@ function ball_problem(::Type{T}=Float64; N, roots=(1, 1), Lc=1, R1=3, G=2, glue=
     fs = FieldSet(forest, 2; G=G, centering=vertexcentered(3), glue=:interpolate, kw...)
     ops = Operators(prolongation=4, restriction=4, glue=glue)
     schedule = GhostSchedule(fs, ops; atlas=layout)
+    hook = boundary(layout)
     return PatchWaveProblem(fs, schedule, layout; dissipation=dissipation,
-                            boundary=boundary(layout)),
+                            boundary=hook, wall_rate=hook_rate(hook)),
            layout
 end
 
@@ -178,27 +212,36 @@ function refine_about_origin!(forest, layout, r)
     return forest
 end
 
-# Evolve `u0` under `p` from `t0` to `t1` with fixed-step RK4 at `cfl`,
-# landing exactly on `t1`; return the state as the mesh sees it, and the
-# step count: filled at `t1` and gathered back, so that every copy of a
-# point holds the fill's value — across a glue the copies' mean, and on
-# the outer sphere the hook's, which TreeAMR's `unify!`, without the
-# hook, does not write.
+# Evolve the unified `u0` under `p` from `t0` to `t1` with fixed-step RK4
+# at `cfl`, landing exactly on `t1`; return the state and the step count.
+# The state is unified as the integrator returns it, since every
+# right-hand side ends with `unify!`; on the outer sphere it is the
+# hook's integrated rate, the hook's value to the time integration's
+# error.
 function patch_evolve(p::PatchWaveProblem{T}, u0, t0, t1; cfl, alg=RK4(),
                       nsteps=max(1, ceilint((t1 - t0) / patch_timestep(p; cfl=cfl)))) where {T}
     dt = (t1 - t0) / nsteps
     prob = ODEProblem(wave_rhs!, u0, (T(t0), T(t1)), p)
     sol = solve(prob, alg; dt=dt, adaptive=false, save_everystep=false)
-    u = sol.u[end]
+    return sol.u[end], nsteps
+end
+
+# The state `u`, written point by point, made one the fill gives at time
+# `t`: scattered, filled with the hook, gathered. For initial data, which
+# every state must be unified from: across a glue the copies' mean, and
+# on the outer sphere the hook's value, which `unify!`, running no hook,
+# does not write (TreeAMR's recipe after a regrid).
+function settled_state(p::PatchWaveProblem, u, t)
     scatter!(p.fs, u)
-    patch_fill!(p, T(t1))
-    u = statevector(p.fs)
-    gather!(u, p.fs)
-    return u, nsteps
+    patch_fill!(p, t)
+    v = statevector(p.fs)
+    gather!(v, p.fs)
+    return v
 end
 
 # The state vector of `fs` filled by `f` at its own points, every copy of
-# a shared point included.
+# a shared point included, each from its own position: a reference to
+# measure against, not a state to evolve, which `settled_state` makes.
 function filled_state(f, fs)
     fill_by_coordinates!(f, fs)
     u = statevector(fs)
@@ -226,7 +269,7 @@ function ball_errors(::Type{T}=Float64; N, roots=(1, 1), Lc=1, R1=3,
                              dissipation=dissipation,
                              boundary=l -> PlaneWaveHook(l, wave))
     fs = p.fs
-    u0 = filled_state(ball_exact(layout, wave, zero(T)), fs)
+    u0 = settled_state(p, filled_state(ball_exact(layout, wave, zero(T)), fs), zero(T))
     u, nsteps = patch_evolve(p, u0, zero(T), T(tend); cfl=cfl)
     err = u .- filled_state(ball_exact(layout, wave, T(tend)), fs)
 
@@ -384,6 +427,7 @@ function ball_energies(::Type{T}=Float64; N, tend, every=1, roots=(1, 1),
                         boundary=_ -> zero_hook, symmetry=symmetry, refine=refine)
     u = statevector(p.fs)
     u .= 2 .* rand(Xoshiro(seed), T, length(u)) .- 1
+    u = settled_state(p, u, zero(T))
     ts, Es = T[0], T[patch_energy(p, u, zero(T))]
     t = zero(T)
     while t < tend
@@ -456,7 +500,9 @@ function ball_asymmetry(::Type{T}=Float64; N, symmetry, tend, roots=(1, 1),
     # Every copy of a point a patch holds set to the one value, in `A`
     # and in its image `B`: a block holds both face planes (TreeAMR 0.3),
     # and copies that differed would be unified to whichever is primary,
-    # which the image of `A`'s primary need not be.
+    # which the image of `A`'s primary need not be. Both are then settled
+    # before they are evolved, as every state is: the copies across a
+    # glue become their mean, which takes no side, and the sphere zero.
     uB = statevector(fs)
     aA, aB = statearray(uA, fs), statearray(uB, fs)
     each_point(fs) do b, i, q, I
@@ -465,8 +511,8 @@ function ball_asymmetry(::Type{T}=Float64; N, symmetry, tend, roots=(1, 1),
         aA[i..., 1, b], aA[i..., 2, b] = a
         aB[i..., 1, b], aB[i..., 2, b] = v
     end
-    uA, _ = patch_evolve(p, uA, zero(T), T(tend); cfl=cfl)
-    uB, _ = patch_evolve(p, uB, zero(T), T(tend); cfl=cfl)
+    uA, _ = patch_evolve(p, settled_state(p, uA, zero(T)), zero(T), T(tend); cfl=cfl)
+    uB, _ = patch_evolve(p, settled_state(p, uB, zero(T)), zero(T), T(tend); cfl=cfl)
     A = Dict((q, I) => v for (q, I, v) in owned_points(fs, uA))
     worst, scale = zero(T), zero(T)
     for (q, I, v) in owned_points(fs, uB)
@@ -509,7 +555,8 @@ function ball_symmetric_difference(::Type{T}=Float64; N, symmetry, tend, roots=(
         p, layout = ball_problem(T; N=N, roots=roots, dissipation=dissipation,
                                  boundary=l -> PlaneWaveHook(l, wave), symmetry=sym,
                                  refine=refine, ties=ties)
-        u0 = filled_state(ball_exact(layout, wave, zero(T)), p.fs)
+        u0 = settled_state(p, filled_state(ball_exact(layout, wave, zero(T)), p.fs),
+                           zero(T))
         steps = something(steps, max(1, ceilint(T(tend) / patch_timestep(p; cfl=cfl))))
         u, _ = patch_evolve(p, u0, zero(T), T(tend); cfl=cfl, nsteps=steps)
         p, layout, u, steps

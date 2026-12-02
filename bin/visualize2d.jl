@@ -92,6 +92,7 @@ function blast(T; G, ops, centering, backend, refresh_scales=true,
         c < nchunks || break                    # no regrid after the last
         if regrid!(forest, fs => schedule; flags=flags(fs), buffer)
             schedule = GhostSchedule(fs, ops)   # a schedule fits one layout
+            fill_ghosts!(fs, schedule)          # the copies made one again
         end
     end
     return (; snaps, reference, L, x₀, σ, refine_tol, coarsen_tol)

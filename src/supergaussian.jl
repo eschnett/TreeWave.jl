@@ -168,7 +168,7 @@ function track_pulse(::Type{T}, ::Val{D}; N=8, G=2, roots=8, L=one(T),
         nsteps = max(1, ceilint((t - tstart) / dt))
         sol = solve(ODEProblem(wave_rhs!, u, (tstart, t), problem), RK4();
                     dt=(t - tstart) / nsteps, adaptive=false, save_everystep=false)
-        u = unified(sol.u[end], fs, schedule)
+        u = sol.u[end]
         scatter!(fs, u)
 
         observer === nothing || observer(fs, t, u)
@@ -203,6 +203,11 @@ function track_pulse(::Type{T}, ::Val{D}; N=8, G=2, roots=8, L=one(T),
             # layout -- ghost width, centering, element type, backend --
             # and the stencils are read inside the transfer kernel.
             schedule = GhostSchedule(fs, ops)
+            # The transfer writes each copy of a shared point on its own,
+            # and `regrid!` holds no schedule for the new mesh to unify
+            # them with; a fill does, so the next chunk's `gather!` is
+            # unified (TreeAMR's recipe, "Regridding: restart per chunk").
+            fill_ghosts!(fs, schedule)
         end
     end
 
@@ -238,8 +243,7 @@ function uniform_pulse(::Type{T}, ::Val{D}; roots, N, G=2, L=one(T),
     fs = FieldSet(forest, 2; G=G, centering=centering, backend=backend)
     schedule = GhostSchedule(fs, ops)
     fill_by_coordinates!(pulse_exact(D, L, x0, σ, zero(T); n=n), fs)
-    u = statevector(fs)
-    gather!(u, fs)
+    u = initial_state(fs, schedule)
     dt = cfl * minimum_spacing(forest)
     nsteps = ceilint(t_end / dt)
     sol = solve(ODEProblem(wave_rhs!, u, (zero(T), t_end), WaveProblem(fs, schedule)),
@@ -251,7 +255,7 @@ function uniform_pulse(::Type{T}, ::Val{D}; roots, N, G=2, L=one(T),
     # `cells` counts cells, `N^D` per block whatever the centering -- a
     # vertex-centred block holds `(N + 1)^D` points, both face planes, the
     # copies of a shared point on every block that holds it.
-    err = unified(sol.u[end], fs, schedule) .- ue
+    err = sol.u[end] .- ue
     return (err=volume_weighted_norm(fs, err; p=Inf), cells=nleaves(forest) * N^D)
 end
 

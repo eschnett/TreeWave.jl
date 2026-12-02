@@ -416,7 +416,7 @@ function track_blast(::Type{T}, ::Val{D}; N=8, G=2, roots=8, L=one(T),
         sol = solve(ODEProblem(wave_rhs!, u, (tstart, t), problem), RK4();
                     dt=(t - tstart) / nsteps, adaptive=false,
                     save_everystep=false)
-        u = unified(sol.u[end], fs, schedule)
+        u = sol.u[end]
         scatter!(fs, u)
 
         # Error against the exact ring, at every chunk rather than only at
@@ -451,6 +451,11 @@ function track_blast(::Type{T}, ::Val{D}; N=8, G=2, roots=8, L=one(T),
             # layout -- ghost width, centering, element type, backend --
             # and the stencils are read inside the transfer kernel.
             schedule = GhostSchedule(fs, ops)
+            # The transfer writes each copy of a shared point on its own,
+            # and `regrid!` holds no schedule for the new mesh to unify
+            # them with; a fill does, so the next chunk's `gather!` is
+            # unified (TreeAMR's recipe, "Regridding: restart per chunk").
+            fill_ghosts!(fs, schedule)
         end
     end
 
@@ -485,8 +490,7 @@ function uniform_blast(::Type{T}, ::Val{2}; roots, N, G=2, L=one(T),
     x₀ = x₀ === nothing ? (L / 2, L / 2) : x₀
     check_blast_order(n)
     fill_by_coordinates!(blast_initial(2, L, x₀, σ; n=n), fs)
-    u = statevector(fs)
-    gather!(u, fs)
+    u = initial_state(fs, schedule)
     dt = cfl * minimum_spacing(forest)
     nsteps = ceilint(t_end / dt)
     sol = solve(ODEProblem(wave_rhs!, u, (zero(T), t_end),
@@ -497,7 +501,7 @@ function uniform_blast(::Type{T}, ::Val{2}; roots, N, G=2, L=one(T),
                          exact)
     ue = statevector(exact)
     gather!(ue, exact)
-    err = unified(sol.u[end], fs, schedule) .- ue
+    err = sol.u[end] .- ue
     return (err=volume_weighted_norm(fs, err; p=Inf), l2=volume_weighted_norm(fs, err),
             h=minimum_spacing(forest), cells=nleaves(forest) * N^2)
 end
