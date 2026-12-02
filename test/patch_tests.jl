@@ -50,7 +50,10 @@ end
     @test patch_timestep(p; cfl=1) ≈ (1 / 4) * 0.5 * π / 4 rtol = 1e-14
 end
 
-@testset "The patch Laplacian converges at second order, its cross terms included" begin
+# The annulus in the quick tier, the ball in the gate's (CODE.md, "Tests").
+@tier_each (D == 2 ? :quick : :gate) @testset "The patch Laplacian converges at second order, its cross terms included: $name" for
+        (name, layout, D) in (("annulus", PolarAnnulus(0.5, 2.0, (2, 1)), 2),
+                              ("seven-patch ball", SevenPatchBall(0.4, 1.0, (1, 1)), 3))
     # A smooth function filled at every stored point from its physical
     # position, so that no ghost exchange is involved: what is left is the
     # stencil and the metric. On the annulus the cross terms vanish; on the
@@ -58,38 +61,35 @@ end
     # wrong sign, index or factor leaves an error that does not fall with
     # `h`.
     kx = (0.7, -0.4, 0.5)
-    for (name, layout, D) in (("annulus", PolarAnnulus(0.5, 2.0, (2, 1)), 2),
-                              ("seven-patch ball", SevenPatchBall(0.4, 1.0, (1, 1)), 3))
-        k² = sum(abs2, kx[1:D])
-        f(ξ, q) = sin(sum(kx[d] * chart_map(layout, ξ, q)[d] for d in 1:D))
-        errs = map((4, 8, 16)) do N
-            forest = D == 2 ? annulus_forest(layout; N=N) : layout_forest(layout; N=N)
-            fs = FieldSet(forest, 2; G=1, centering=vertexcentered(D),
-                          parity=D == 2 ? TreeWave.ANNULUS_PARITY : nothing)
-            p = PatchWaveProblem(fs, nothing, layout; dissipation=0)
-            fill_stored!((ξ, q) -> (f(ξ, q), 0.0), fs, block_patches(forest))
-            du = statevector(fs)
-            TreeWave.patch_rhs!(du, p)
-            owned_error(fs, du, (ξ, q) -> -k² * f(ξ, q))
-        end
-        # Measured: 1.98 and 2.00 on the annulus, 1.82 and 1.83 on the ball,
-        # whose rate reaches 1.98 from `N = 16` to 32.
-        rates = log2.(errs[1:2] ./ errs[2:3])
-        @test all(r -> 1.7 < r < 2.3, rates)
+    k² = sum(abs2, kx[1:D])
+    f(ξ, q) = sin(sum(kx[d] * chart_map(layout, ξ, q)[d] for d in 1:D))
+    errs = map((4, 8, 16)) do N
+        forest = D == 2 ? annulus_forest(layout; N=N) : layout_forest(layout; N=N)
+        fs = FieldSet(forest, 2; G=1, centering=vertexcentered(D),
+                      parity=D == 2 ? TreeWave.ANNULUS_PARITY : nothing)
+        p = PatchWaveProblem(fs, nothing, layout; dissipation=0)
+        fill_stored!((ξ, q) -> (f(ξ, q), 0.0), fs, block_patches(forest))
+        du = statevector(fs)
+        TreeWave.patch_rhs!(du, p)
+        owned_error(fs, du, (ξ, q) -> -k² * f(ξ, q))
     end
+    # Measured: 1.98 and 2.00 on the annulus, 1.82 and 1.83 on the ball,
+    # whose rate reaches 1.98 from `N = 16` to 32.
+    rates = log2.(errs[1:2] ./ errs[2:3])
+    @test all(r -> 1.7 < r < 2.3, rates)
 end
 
-@testset "The rotating Bessel mode converges at second order on the annulus" begin
+# The first mode in the quick tier, the second in the gate's.
+@tier_each (m == 1 ? :quick : :gate) @testset "The rotating Bessel mode converges at second order on the annulus: m=$m, n=$n" for
+        (m, n, r0, roots) in ((1, 1, 1, (2, 1)), (3, 2, 0.5, (3, 2)))
     # The mode turns a quarter of the way round, so every point of it
     # crosses a glued face, and it has `∂_r u = 0` on both walls. A glue,
     # a metric or a wall that is wrong to `O(1)` breaks the rate; the
     # bounds are the measured rates (CODE.md, "Measured results") with
     # room either side.
-    for (m, n, r0, roots) in ((1, 1, 1, (2, 1)), (3, 2, 0.5, (3, 2)))
-        rs = [annulus_errors(; N=N, m=m, n=n, r0=r0, roots=roots) for N in (8, 16, 32)]
-        @test 1.9 < convergence_rate([r.h for r in rs], [r.l2 for r in rs]) < 2.2
-        @test 1.8 < convergence_rate([r.h for r in rs], [r.linf for r in rs]) < 2.2
-    end
+    rs = [annulus_errors(; N=N, m=m, n=n, r0=r0, roots=roots) for N in (8, 16, 32)]
+    @test 1.9 < convergence_rate([r.h for r in rs], [r.l2 for r in rs]) < 2.2
+    @test 1.8 < convergence_rate([r.h for r in rs], [r.linf for r in rs]) < 2.2
 end
 
 @testset "The wave equation on patches refuses a set that is not vertex-centred" begin

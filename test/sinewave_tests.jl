@@ -18,7 +18,10 @@
 using OrdinaryDiffEqLowOrderRK: RK4
 using SciMLBase: ODEProblem, solve
 
-@testset "Wave equation on a uniform grid: D=$D" for D in (1, 2)
+# Each claim at `D = 1` in the quick tier, at `D = 2` and in 3D in the
+# gate's (CODE.md, "Tests").
+@tier_each (D == 1 ? :quick : :gate) @testset "Wave equation on a uniform grid: D=$D" for
+        D in (1, 2)
     # Control: with no coarse-fine interfaces the 2nd-order Laplacian and
     # fixed-step RK4 must give a clean 2nd-order rate. Anything the
     # refined runs below lose is then attributable to the interface.
@@ -32,7 +35,8 @@ using SciMLBase: ODEProblem, solve
     @test convergence_rate(hs, l2) ≈ 2.0 atol = 0.15   # measured 2.001
 end
 
-@testset "Wave equation on a two-level mesh: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "Wave equation on a two-level mesh: D=$D" for
+        D in (1, 2)
     # Interpolation order must exceed the differencing order by two:
     # a prolongated ghost carries an O(h^p) error, and the 2nd-order
     # Laplacian divides it by h², leaving an O(h^(p-2)) truncation error
@@ -59,7 +63,8 @@ end
     @test convergence_rate(hs, linf) ≈ 2.0 atol = 0.2   # measured 2.01 / 2.06
 end
 
-@testset "Only prolongation limits the vertex rate: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "Only prolongation limits the vertex rate: D=$D" for
+        D in (1, 2)
     # The cell-centred study needs *both* orders raised, because each side
     # of the interface gets its ghosts from a different operator. Along a
     # stagger the restriction side is injection -- the coincident fine
@@ -82,7 +87,8 @@ end
     @test rate(Operators(prolongation=4, restriction=4)) ≈ 2.0 atol = 0.15
 end
 
-@testset "The restriction order is inert along a stagger: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "The restriction order is inert along a stagger: D=$D" for
+        D in (1, 2)
     # Stronger than the rates above, and the reason they come in pairs:
     # the restriction stencil in a vertex-like dimension is width 1 with
     # weight 1 *regardless of the order asked for*, so the two runs are
@@ -99,7 +105,8 @@ end
     end
 end
 
-@testset "G = 1 is the whole requirement at order 4: D=$D" for D in (1, 2)
+@tier_each (D == 1 ? :quick : :gate) @testset "G = 1 is the whole requirement at order 4: D=$D" for
+        D in (1, 2)
     # The vertex row of TreeAMR's operator table says G >= p/2 - 1, so a
     # second ghost plane buys nothing at order 4 -- not "almost nothing",
     # nothing: the same stencils read the same points. Cell centring needs
@@ -143,7 +150,7 @@ end
     @test all(coordinates(cell, 1, (3, 3)) .≈ origin .+ h / 2)
 end
 
-@testset "Wave equation in 3D" begin
+@tier :gate @testset "Wave equation in 3D" begin
     # Smoke test only: 3D convergence runs are expensive, so this checks
     # that the same code path works and that the solution stays sane.
     r = wave_errors(Val(3); N=8, G=1, ops=Operators(prolongation=4, restriction=4))

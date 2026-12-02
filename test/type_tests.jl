@@ -89,7 +89,10 @@ shortpulse(T) = (; roots=8, N=8, G=1, σ=T(2//25), t_end=T(1//10), ops=TYPEOPS)
     T <: Base.IEEEFloat && @test TreeWave.wrap(T(9//4), one(T)) === mod(T(9//4), one(T))
 end
 
-@testset "The pulse computes in the type it is given: T=$T" for T in FLOATTYPES
+# `Float32`, the leak detector, in the quick tier; `Float64` and the
+# software float in the gate's (CODE.md, "Tests").
+@tier_each (T === Float32 ? :quick : :gate) @testset "The pulse computes in the type it is given: T=$T" for
+        T in FLOATTYPES
     # Every number a driver returns has to carry the caller's type. At
     # Float32 a Float64 here would name a promotion inside the run; at
     # Float32x2 it would be an outright MethodError long before this.
@@ -131,8 +134,8 @@ end
     @test lohner(zero(T), one(T), zero(T), one(T)) isa T
 end
 
-@testset "The sine mode computes in the type it is given: T=$T" for T in (Float64,
-                                                                         Float32)
+@tier_each (T === Float32 ? :quick : :gate) @testset "The sine mode computes in the type it is given: T=$T" for
+        T in (Float64, Float32)
     # Not for a MultiFloat: this case is built on `sin` and `cos`, which
     # MultiFloats does not implement. See the header.
     r = wave_errors(T, Val(1); N=8, G=1, ops=TYPEOPS)
@@ -163,7 +166,7 @@ end
     @test a32.worst ≈ a64.worst rtol = 0.05
 end
 
-@testset "The blast wave survives reduced precision" begin
+@tier :gate @testset "The blast wave survives reduced precision" begin
     # The 2D case, and the one that could have failed on its own: its
     # exact solution is a Hankel quadrature over `besselj0`, which exists
     # for hardware floats only. `blast_reference` keeps that table in

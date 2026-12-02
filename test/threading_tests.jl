@@ -7,6 +7,8 @@
 # to the last bit — because nothing else in the suite would notice if it
 # did. Every assertion here is exact equality, never `≈`.
 
+using SpecialFunctions: besselj0
+
 include("thread_workload.jl")
 
 @testset "A run is bit-identical across thread counts" begin
@@ -18,7 +20,10 @@ include("thread_workload.jl")
     reference = thread_digests()
     @test length(reference) == 8
 
-    other = Threads.nthreads() == 1 ? max(2, min(4, Sys.CPU_THREADS)) : 1
+    # The other count is the core budget's, two to four, not the
+    # machine's: this process only waits while the subprocess runs, so
+    # the subprocess has the budget to itself (CODE.md, "Tests").
+    other = Threads.nthreads() == 1 ? clamp(core_budget(), 2, 4) : 1
     script = joinpath(@__DIR__, "thread_workload.jl")
     # The *active* project, not `test/`: under `Pkg.test` the tests run in
     # a sandbox and `test/Project.toml` has no manifest of its own.

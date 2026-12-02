@@ -96,7 +96,10 @@ function blastfieldset(::Type{T}; backend=CPU(),
     return fs
 end
 
-@testset "The device criterion chooses the same mesh as the host one" begin
+# One float type in the quick tier: on the CPU backend the two forms
+# differ in their indexing, not in their arithmetic (CODE.md, "Tests").
+@tier_each (T === Float64 ? :quick : :gate) @testset "The device criterion chooses the same mesh as the host one: T=$T" for
+        T in (Float64, Float32)
     # `firing_flags` is not a second criterion; it is the same one walked
     # by a kernel, and a flag vector that differed by one box would build
     # a different mesh without anything failing. Compared on the CPU
@@ -109,63 +112,59 @@ end
     # kernel there -- and a stagger is exactly what makes those two
     # derivations able to disagree. Nothing else in the suite would catch
     # it: a run that flagged differently would still run.
-    for T in (Float64, Float32)
-        for fs in (pulsefieldset(T), blastfieldset(T),
-                   pulsefieldset(T; centering=cellcentered(1)),
-                   blastfieldset(T; centering=cellcentered(2)))
-            scales = field_scales(fs)
-            # Two caps: at 2 the firing blocks ask to refine, at 0 they are
-            # already at the cap and must ask for the equal-level margin
-            # instead -- `(Keep, box)`, the case with no other test.
-            for cap in (2, 0)
-                kw = (; scales=scales, refine_tol=T(3//10),
-                      coarsen_tol=T(3//40), maxlevel_cap=cap)
-                flags = firing_flags(fs; kw...)
-                @test flags == refine_flags(fs; kw...)
-                # And the agreement is not vacuous: each cap has to
-                # produce the case it exists to exercise, or the
-                # comparison above is between two vectors of bare
-                # `Keep`s.
-                want = cap == 2 ? Refine : Keep
-                @test any(f -> f isa Tuple && f[1] === want, flags)
-            end
+    for fs in (pulsefieldset(T), blastfieldset(T),
+               pulsefieldset(T; centering=cellcentered(1)),
+               blastfieldset(T; centering=cellcentered(2)))
+        scales = field_scales(fs)
+        # Two caps: at 2 the firing blocks ask to refine, at 0 they are
+        # already at the cap and must ask for the equal-level margin
+        # instead -- `(Keep, box)`, the case with no other test.
+        for cap in (2, 0)
+            kw = (; scales=scales, refine_tol=T(3//10),
+                  coarsen_tol=T(3//40), maxlevel_cap=cap)
+            flags = firing_flags(fs; kw...)
+            @test flags == refine_flags(fs; kw...)
+            # And the agreement is not vacuous: each cap has to produce
+            # the case it exists to exercise, or the comparison above is
+            # between two vectors of bare `Keep`s.
+            want = cap == 2 ? Refine : Keep
+            @test any(f -> f isa Tuple && f[1] === want, flags)
         end
     end
 
     # And the box really is the one the boxed threshold asks for: a
     # threshold no cell can reach leaves every block quiet.
-    fs = pulsefieldset(Float64)
+    fs = pulsefieldset(T)
     scales = field_scales(fs)
-    quiet = firing_flags(fs; scales=scales, refine_tol=0.99, coarsen_tol=0.98,
-                         maxlevel_cap=2)
+    quiet = firing_flags(fs; scales=scales, refine_tol=T(99//100),
+                         coarsen_tol=T(49//50), maxlevel_cap=2)
     @test all(f -> f isa RegridFlag, quiet)          # no boxes at all
     @test any(==(Coarsen), quiet)                    # the refined blocks go
 end
 
-for (name, backend, types) in BACKENDS
-    @testset "The geometry follows the storage: $name" begin
-        # The RHS kernel reads a spacing per block, and that array is the
-        # one thing the mesh does not place for the application. A host
-        # `Vector` here would be the wrong memory and the failure would
-        # be a crash inside the kernel rather than anything nameable.
-        for T in types
-            fs = pulsefieldset(T; backend=backend)
-            problem = WaveProblem(fs, GhostSchedule(fs, DEVOPS))
-            @test typeof(get_backend(problem.spacings)) === typeof(backend)
-            @test eltype(problem.spacings) === T
+# On the CPU backend `Float64` in the quick tier and `Float32` in the
+# gate's; on a device every type it runs, in every tier.
+@tier_each (backend isa CPU && T !== Float64 ? :gate : :quick) @testset "The geometry follows the storage: $name, T=$T" for
+        (name, backend, types) in BACKENDS, T in types
+    # The RHS kernel reads a spacing per block, and that array is the one
+    # thing the mesh does not place for the application. A host `Vector`
+    # here would be the wrong memory and the failure would be a crash
+    # inside the kernel rather than anything nameable.
+    fs = pulsefieldset(T; backend=backend)
+    problem = WaveProblem(fs, GhostSchedule(fs, DEVOPS))
+    @test typeof(get_backend(problem.spacings)) === typeof(backend)
+    @test eltype(problem.spacings) === T
 
-            # And the reverse direction, which is how a viewer reads a
-            # device run: same forest, same numbers, on the host.
-            host = hostcopy(fs)
-            @test get_backend(host.work) isa CPU
-            @test host.work isa Array
-            @test host.forest === fs.forest
-            @test host.work == Array(fs.work)
-            @test host.G == fs.G                     # the whole layout, not
-            @test host.centering == fs.centering     # merely the forest
-            backend isa CPU && @test host === fs     # nothing to copy
-        end
-    end
+    # And the reverse direction, which is how a viewer reads a device
+    # run: same forest, same numbers, on the host.
+    host = hostcopy(fs)
+    @test get_backend(host.work) isa CPU
+    @test host.work isa Array
+    @test host.forest === fs.forest
+    @test host.work == Array(fs.work)
+    @test host.G == fs.G                     # the whole layout, not
+    @test host.centering == fs.centering     # merely the forest
+    backend isa CPU && @test host === fs     # nothing to copy
 end
 
 if DEVICE !== nothing
