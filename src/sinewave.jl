@@ -118,8 +118,7 @@ function wave_errors(::Type{T}, ::Val{D}; N, G=1,
     problem = WaveProblem(fs, GhostSchedule(fs, ops))
 
     fill_by_coordinates!(wave_exact(D, L, m, zero(T)), fs)
-    u0 = statevector(fs)
-    gather!(u0, fs)
+    u0 = initial_state(fs, problem.schedule)
 
     h = minimum_spacing(forest)
     t_end = periods * 2 * T(π) / wave_omega(D, L, m)
@@ -143,9 +142,8 @@ function wave_errors(::Type{T}, ::Val{D}; N, G=1,
 
     if observer !== nothing
         for (i, t) in enumerate(sol.t)
-            ui = unified(sol.u[i], fs, problem.schedule)
-            scatter!(fs, ui)
-            observer(fs, t, ui)
+            scatter!(fs, sol.u[i])
+            observer(fs, t, sol.u[i])
         end
     end
 
@@ -158,7 +156,7 @@ function wave_errors(::Type{T}, ::Val{D}; N, G=1,
     uexact = statevector(exact)
     gather!(uexact, exact)
 
-    err = unified(sol.u[end], fs, problem.schedule) .- uexact
+    err = sol.u[end] .- uexact
     return (l2=volume_weighted_norm(fs, err),
             linf=volume_weighted_norm(fs, err; p=Inf),
             h=h, nsteps=nsteps, nblocks=nleaves(forest))

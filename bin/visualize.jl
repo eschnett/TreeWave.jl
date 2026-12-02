@@ -72,8 +72,7 @@ function sine(T; G, ops, centering, backend, m=1, periods=T(9//10), N=16,
     fs = FieldSet(forest, 2; G, centering, backend)
     schedule = GhostSchedule(fs, ops)
     fill_by_coordinates!(exact(zero(T)), fs)
-    u = statevector(fs)
-    gather!(u, fs)
+    u = initial_state(fs, schedule)
 
     # The run: fixed-step RK4, landing exactly on `t_end`.
     t_end = periods * 2 * T(π) / wave_omega(D, L, m)
@@ -144,6 +143,7 @@ function pulse(T; G, ops, centering, backend, n=1, σ=T(2//25), x0=T(1//4),
         c < nchunks || break                    # no regrid after the last
         if regrid!(forest, fs => schedule; flags=flags(fs), buffer)
             schedule = GhostSchedule(fs, ops)   # a schedule fits one layout
+            fill_ghosts!(fs, schedule)          # the copies made one again
         end
     end
     return (; snaps, exact=exact(t_end), L, σ, refine_tol, coarsen_tol)

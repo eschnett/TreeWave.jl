@@ -157,8 +157,48 @@ end
     @inbounds du[inner..., 2, b] = du_v
 end
 
+# `du` at the points of a prescribed wall, the hook's time derivative
+# `rate(ξ, p)`: the entries `CellBoundary(g; wall = :prescribed)` leaves
+# to the application, written before the `unify!` that ends the
+# right-hand side. `walls` is a state-shaped mask, one at a wall point.
+@kernel function wall_rate_kernel!(du, @Const(walls), rate, @Const(lows),
+                                   @Const(bases), @Const(spacings),
+                                   @Const(patches), ::Val{D}) where {D}
+    I = @index(Global, NTuple)                 # (i1..iD, block)
+    b = I[D + 1]
+    inner = ntuple(d -> I[d], Val(D))
+    if !iszero(walls[inner..., 1, b])
+        lo = lows[b]
+        B = bases[b]
+        h = spacings[b]
+        ξ = ntuple(d -> TreeAMR.nodeposition(lo[d], h, B[d], inner[d], 1, nothing),
+                   Val(D))
+        r = rate(ξ, patches[b])
+        du[inner..., 1, b] = r[1]
+        du[inner..., 2, b] = r[2]
+    end
+end
+
+# The points of `fs` a prescribed hook writes, as a state-shaped vector
+# of `fs`'s, one there and zero elsewhere: the wall is wherever the
+# mesh's own fill puts the hook, so it needs no geometry of the layout's.
+# A fill of zeros with a hook of ones, through `fs`'s own schedule, whose
+# working array is scratch and is restored.
+function prescribed_walls(fs::FieldSet{T}, schedule) where {T}
+    saved = copy(fs.work)
+    fs.work .= zero(T)
+    ones_hook = CellBoundary(AllVariables((x, δ) -> (one(x[1]), one(x[1])));
+                             wall=:prescribed)
+    fill_ghosts!(fs, schedule; boundary=ones_hook)
+    walls = statevector(fs)
+    gather!(walls, fs)
+    copyto!(fs.work, saved)
+    return walls
+end
+
 """
-    PatchWaveProblem(fs, schedule, layout; dissipation, boundary=nothing)
+    PatchWaveProblem(fs, schedule, layout; dissipation, boundary=nothing,
+                     wall_rate=nothing)
 
 Everything the right-hand side on a forest of patches needs, built once:
 the state's vertex-centred field set `fs` (`u` and `v`) and its ghost
@@ -177,6 +217,16 @@ needs `G ≥ 2`. `boundary` is `nothing` for a forest without outer faces,
 or a function of the time returning the `boundary` that `fill_ghosts!`
 takes, a `CellBoundary`, for the hook that fills them.
 
+A hook with `wall = :prescribed` gives the outer face's own plane its
+value at every fill, a Dirichlet condition, and `wall_rate` is then
+required: a function of the time returning `(ξ, p) -> (∂ₜu, ∂ₜv)`, the
+hook's time derivative at logical `ξ` of patch `p`, which the right-hand
+side writes into `du` there before it unifies. Without it the state's
+wall would drift from the hook by the scheme's error, since `unify!`
+runs no hook (TreeAMR's rule that every stored state is unified,
+2026-12-01). The wall's points are found once, here, as the points a
+fill with the hook writes; the constructor leaves `fs.work` as it was.
+
 `fs` may be interpolated across a glue (`glue = :interpolate`), as on a
 ball: every patch holding a glued point evolves its own copy, and the
 fill makes the copies their mean.
@@ -185,7 +235,7 @@ fill makes the copies their mean.
 [`patch_timestep`](@ref) gives its time step. The layout's maps are
 evaluated once, here; a regrid would need a new problem.
 """
-struct PatchWaveProblem{T,D,G,F,S,M,V,L,B}
+struct PatchWaveProblem{T,D,G,F,S,M,V,L,B,W}
     fs::F
     schedule::S
     metric::M
@@ -193,12 +243,13 @@ struct PatchWaveProblem{T,D,G,F,S,M,V,L,B}
     layout::L
     ε::T
     boundary::B
+    walls::W                     # `nothing`, or the prescribed wall and its rate
     valD::Val{D}
     valG::Val{G}
 end
 
 function PatchWaveProblem(fs::FieldSet{T,D}, schedule, layout; dissipation,
-                          boundary=nothing) where {T,D}
+                          boundary=nothing, wall_rate=nothing) where {T,D}
     all(==(1), staggers(fs)) || throw(ArgumentError(
         "the wave equation on patches is vertex-centred only: a glued face is a " *
         "vertex plane, and the cell-centred comparison of the flat box has no " *
@@ -226,11 +277,24 @@ function PatchWaveProblem(fs::FieldSet{T,D}, schedule, layout; dissipation,
     patches = to_backend(backend, block_patches(fs.forest))
     fill_stored!((ξ, p) -> metric_values(layout, ξ, p, Val(D)), metric, patches)
     spacings = to_backend(backend, block_spacings(fs.forest, T))
+    prescribed = boundary !== nothing && boundary(zero(T)) isa CellBoundary{<:Any,true}
+    prescribed == (wall_rate !== nothing) || throw(ArgumentError(
+        prescribed ?
+        "a hook with wall = :prescribed needs `wall_rate`, its time derivative " *
+        "there, which the right-hand side writes into du before it unifies" :
+        "`wall_rate` is for a hook with wall = :prescribed, and this problem has " *
+        "none"))
+    walls = prescribed ?
+            (mask=prescribed_walls(fs, schedule), rate=wall_rate,
+             lows=to_backend(backend, block_lows(fs.forest, T)),
+             bases=to_backend(backend, block_bases(fs.forest)), patches=patches) :
+            nothing
     G = fs.G
     return PatchWaveProblem{T,D,G,typeof(fs),typeof(schedule),typeof(metric),
-                            typeof(spacings),typeof(layout),typeof(boundary)}(
-        fs, schedule, metric, spacings, layout, T(dissipation), boundary, Val(D),
-        Val(G))
+                            typeof(spacings),typeof(layout),typeof(boundary),
+                            typeof(walls)}(
+        fs, schedule, metric, spacings, layout, T(dissipation), boundary, walls,
+        Val(D), Val(G))
 end
 
 # The right-hand side from ghosts already filled, which a test of the
@@ -246,10 +310,28 @@ patch_fill!(p::PatchWaveProblem, t) =
     p.boundary === nothing ? fill_ghosts!(p.fs, p.schedule) :
     fill_ghosts!(p.fs, p.schedule; boundary=p.boundary(t))
 
+# `du` at the prescribed wall, the hook's rate at time `t`, if there is one.
+function wall_rate!(du, p::PatchWaveProblem{T,D}, t) where {T,D}
+    w = p.walls
+    w === nothing && return nothing
+    map_blocks!(wall_rate_kernel!, p.fs, statearray(du, p.fs),
+                statearray(w.mask, p.fs), w.rate(t), w.lows, w.bases, p.spacings,
+                w.patches, Val(D))
+    return nothing
+end
+
+# As the flat box's, ending with `unify!` (TreeAMR's rule that every
+# stored state is unified): across a glue the set is interpolated at,
+# every patch holding a point keeps a primary of its own and the copies
+# become their mean; at a prescribed wall `du` is the hook's rate first,
+# so that the copies there, whose positions differ in the last bit
+# across a glue, become one number too.
 function wave_rhs!(du, u, p::PatchWaveProblem, t)
     scatter!(p.fs, u)
     patch_fill!(p, t)
     patch_rhs!(du, p)
+    wall_rate!(du, p, t)
+    unify!(du, p.fs, p.schedule)
     return nothing
 end
 

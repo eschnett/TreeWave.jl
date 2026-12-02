@@ -117,14 +117,15 @@ Centerings.
 
 ## The right-hand-side contract
 
-Each evaluation of `wave_rhs!` does exactly three things, in order:
+Each evaluation of `wave_rhs!` does exactly four things, in order:
 
     scatter!(p.fs, u)          # flat state vector -> working-array interiors
     fill_ghosts!(p.fs, p.schedule)
     map_blocks!(wave_rhs_kernel!, ...)   # writes du in state layout
+    unify!(du, p.fs, p.schedule)         # every copy of a point its primary's
 
 This is the pattern TreeAMR specifies, with no `semidiscretize`-style
-wrapper. Two properties of it matter and are easy to break:
+wrapper. Three properties of it matter and are easy to break:
 
 - **`u` is authoritative and is never mutated.** The working array is
   scratch, refreshed at every evaluation. A RHS that wrote back into `u`
@@ -132,6 +133,27 @@ wrapper. Two properties of it matter and are easy to break:
 - **The RHS is a pure function of `(u, t)`.** No state is carried in the
   working array between calls, so re-evaluating at the same `u` gives the
   same `du`.
+- **Every stored state is unified at all times** (TreeAMR's rule, Erik's
+  decision of 2026-12-01; TreeAMR's `docs/src/unified.md`). A
+  vertex-centred block holds both face planes, so a point on a block
+  face has a copy on every block holding it, and the kernel evolves each
+  copy with its own block's stencil. The fill makes the copies one number
+  in the working array, never in `u`; so the last line unifies `du`, and
+  since an explicit Runge–Kutta step forms only pointwise linear
+  combinations of states and `du`, a state that starts unified stays so
+  bit for bit. Every other writer of a state unifies after it writes:
+  initial data through `initial_state` (`gather!`, then `unify!`; data
+  written from positions disagrees across a periodic wrap), a regrid
+  through a fill with the rebuilt schedule before the next `gather!`
+  (Regridding), `adapt_to_initial_data!` by itself, since it ends with a
+  fill (TreeAMR 0.3.3), and the ball's random and exact initial data through a
+  fill with the hook (`settled_state`), which also writes the prescribed
+  sphere. Nothing then settles a state before reading it: the drivers
+  measure the integrator's state as it is. On a cell-centred set
+  `unify!` does nothing, which is why the line is there whatever the
+  centering. `test/unified_tests.jl` checks the rule after every step on
+  every kind of face the studies use, at zero tolerance, with TreeAMR's
+  `isunified` (0.3.3) and a control whose right-hand side omits the line.
 
 `WaveProblem` is the container the integrator carries. It exists to hoist
 everything invariant out of the per-evaluation path: the field set, the
@@ -410,13 +432,13 @@ does, so the boxes mean cells at either centring. Every driver gained a
 Two things follow from the copies, and both are the drivers', not the
 kernels':
 
-- **The integrated state is unified before it is measured.** The
-  integrator carries every copy of a shared point with its own
-  right-hand side, and only the next fill gives the copies one value, so
-  the state vector a solve returns holds stale secondaries. Every driver
-  takes its errors and norms of `unified(u, fs, schedule)`, TreeAMR's
-  `unify!` on a copy; without it the sine wave's L∞ error at a
-  coarse-fine face was `O(1)` ([HISTORY.md](HISTORY.md#closed-blocks)).
+- **The state is unified at all times.** The integrator carries every
+  copy of a shared point with its own right-hand side, and only the
+  fill gives the copies one value in the working array; so every
+  right-hand side ends with `unify!(du)` and every other writer unifies
+  after it writes (The right-hand-side contract). Without it the sine
+  wave's L∞ error at a coarse-fine face was `O(1)`
+  ([HISTORY.md](HISTORY.md#closed-blocks)).
 - **A count takes each point once**: `blast_coverage` counts with
   `primaries = true`; the maxima (`field_scales`, the pulse's peaks, the
   time step) take every copy with `primaries = false`, which is the same
@@ -584,9 +606,10 @@ takes a `WaveProblem`.
 
 **Every copy is evolved.** The kernel runs over each block's closed box,
 so a point on a glued face is evolved by each patch holding it, with its
-own patch's stencil, which reads one plane of ghosts beyond it; on the
-ball the next fill takes their mean, elsewhere the primary's value. The
-annulus and the ball share the kernel. The metric is placed by TreeAMR's
+own patch's stencil, which reads one plane of ghosts beyond it; the
+`unify!` that ends the right-hand side then gives `du` there the copies'
+mean on the ball, elsewhere the primary's value, as the fill does to the
+working array. The annulus and the ball share the kernel. The metric is placed by TreeAMR's
 `nodeposition`, so the copies of a point are at one position bit for
 bit.
 
@@ -606,8 +629,21 @@ not at `0`; the ball runs at `1/2`, the step's setting. Its error is
 **Outer faces** are TreeAMR's boundary hook. `PatchWaveProblem`'s
 `boundary` is a function of the time returning the `CellBoundary` that
 `fill_ghosts!` takes, so that Dirichlet data can follow an exact
-solution; the hook fills the outer face's plane, which is not owned, and
-the ghosts beyond it.
+solution. The outer face's plane is owned (TreeAMR 0.3), and the ball's
+hooks are `wall = :prescribed`: every fill writes that plane from the
+hook as well as the ghosts beyond it. `unify!` runs no hook, so the
+state's own wall is the right-hand side's to keep: `wall_rate`, required
+with a prescribed hook and refused without one, is a function of the
+time returning the hook's time derivative `(ξ, p) -> (∂ₜu, ∂ₜv)`, and
+`wave_rhs!` writes it into `du` at the wall before the `unify!`, so that
+the copies there, at positions that differ in the last bit across a
+glue, become one number, and the state follows the hook to the time
+integration's error (6e-10 at `dt = 1/32`: the rate depends on `t`
+alone, so RK4 is Simpson's rule). The wall itself is found once, when the
+problem is built, as the points a fill with a hook of ones writes through
+the state's own schedule (`prescribed_walls`), so it needs no geometry
+of the layout's; `test/unified_tests.jl` checks that on the ball it is
+every shell's top radial plane and nothing else.
 
 **The metric is a field set, filled everywhere.** `√g`, the `D(D+1)/2`
 coefficients `A^{ab}` and the largest logical speed of light
@@ -669,8 +705,12 @@ derivative of order 2 needs and what TreeAMR's `k ≤ 2(G + 1)` allows,
 and with `ε = 1/2`.
 
 **The plane wave**, `u = sin(k ⋅ x − |k|t + φ)`, crosses every glue and
-is its own Dirichlet data on the outer sphere (`PlaneWaveHook`), the
-solution TreeWaveOLDG measures the ball with. `ball_errors` returns the
+is its own Dirichlet data on the outer sphere (`PlaneWaveHook`, whose
+rate on the wall, `hook_rate`, is `(v, −ω²u)`), the
+solution TreeWaveOLDG measures the ball with. Its initial state is the
+wave sampled at every copy's position and then settled by a fill with
+the hook (`settled_state`): the copies across a glue made their mean,
+the sphere the hook's, as every state must start. `ball_errors` returns the
 `√g`-weighted L2 error, through TreeAMR's norm, which counts each
 physical point once, the L∞ error, and the L∞ error within two spacings
 of a glued face, where an interpolated ghost or a patch corner would
@@ -686,14 +726,17 @@ A^{ab} D_a u D_b u)` with centered first differences. TreeAMR's folds
 count each point once at one patch's copy instead, which is a count and
 not a quadrature; a volume needs the scheme's weights, which is why the
 energy is the application's. `ball_energies` follows random data on the
-closed ball, `u = v = 0` beyond the sphere, over many crossing times.
+closed ball, `u = v = 0` beyond the sphere, over many crossing times,
+settled before the first sample as the plane wave's are.
 
 **Symmetry.** Point inversion and the mirror `x₁ → −x₁` each map the
 ball onto itself, patch to patch and node to node (`ball_image`), and
 `ball_asymmetry` evolves random data and its image and compares the
 image of the one with the other, each copy of a glued face point with
 the copy its image is; every copy of a point a patch holds starts with
-one value, so that the unification picks no side. Each copy is evolved
+one value, so that the unification picks no side, and both are settled
+before they are evolved, the copies across a glue made their mean, which
+takes no side either. Each copy is evolved
 by its own patch's stencil, and both symmetries hold to rounding — the
 mirror too, though it turns the shells' quarter turns the other way, as
 TreeAMR's prototype found for closed ownership. The quarter turn about
@@ -1032,6 +1075,14 @@ and dense output become invalid the moment entries are reinterpreted —
 schedule and the state vector, and starts a fresh `solve`. This is the
 pattern TreeAMR prescribes for anything beyond a one-step method, and at
 `chunk = 0.02` the restart cost is not measurable against the step cost.
+
+The order after a regrid is TreeAMR's recipe: `regrid!`, rebuild the
+schedule, `fill_ghosts!`, then `gather!` the next chunk's state. The
+transfer writes each copy of a shared point on its own, and `regrid!`
+holds no schedule for the new mesh to unify them with, so without the
+fill the next chunk would start from a state that is not unified and
+stay so (The right-hand-side contract). `adapt_to_initial_data!` needs
+no such fill after it: from TreeAMR 0.3.3 it ends with one.
 
 ## Multi-threading
 
@@ -1673,13 +1724,13 @@ an intermediate solution.
 | `src/TreeWave.jl` | module shell: `using`s, exports, includes |
 | `src/precision.jl` | the `Base` operations a software float type does not provide, bridged — see Precision |
 | `src/device.jl` | placing an application's own arrays on a backend, and bringing a field set back to the host — see Running on a device |
-| `src/evolution.jl` | the RHS kernel, `WaveProblem`, `wave_rhs!`, `convergence_rate` |
+| `src/evolution.jl` | the RHS kernel, `WaveProblem`, `wave_rhs!`, `initial_state`, `convergence_rate` |
 | `src/refinement.jl` | the per-cell refinement indicator and its reduction to block marks |
 | `src/sinewave.jl` | the standing mode and its convergence driver |
 | `src/supergaussian.jl` | the travelling pulse, its AMR driver, and the uniform reference |
 | `src/blast.jl` | the radial blast wave, its Hankel-quadrature exact solution, its AMR driver, and the uniform reference |
 | `src/benchmark.jl` | per-phase and end-to-end timings, for the thread-scaling measurement |
-| `src/patches.jl` | the wave equation on patches: the metric set, `fill_stored!`, the patch RHS kernel with its dissipation, `PatchWaveProblem`, `patch_timestep` — see Patches |
+| `src/patches.jl` | the wave equation on patches: the metric set, `fill_stored!`, the patch RHS kernel with its dissipation, the prescribed wall and its rate, `PatchWaveProblem`, `patch_timestep` — see Patches |
 | `src/annulus.jl` | the rotating Bessel mode on the four-patch annulus, its wavenumber, forest and convergence driver |
 | `src/ball.jl` | the plane wave on the seven-patch ball, its convergence driver, the patches' quadrature, energy and volume, the symmetry measurement, and the reduced balls against the full one |
 | `test/sinewave_tests.jl` | convergence order, the interface-order rule, the stagger's two consequences, 3D smoke test, energy drift |
@@ -1691,6 +1742,7 @@ an intermediate solution.
 | `test/blast_cell_tests.jl` | " |
 | `test/patch_tests.jl` | the metric at every stored point, second-order convergence of the patch Laplacian on the annulus and the seven-patch ball, the Bessel mode's convergence, the refusal of a cell-centred set |
 | `test/ball_tests.jl` | the ball's volume by the quadrature, the plane wave's convergence with and without dissipation, inversion, mirror and quarter-turn symmetry to rounding, each reduced ball's run against its full ball's, the closed ball's energy, full and reduced, the refusal of dissipation at `G = 1` |
+| `test/unified_tests.jl` | every stored state unified after every step, at zero tolerance, on the refined periodic box (with a control that skips the `unify!`), cell-centred, across regrids, on the annulus, the ball and two reduced balls; the prescribed wall found where the hook writes and following it; the refusal of a prescribed hook without its rate |
 | `test/type_tests.jl` | the drivers at `Float32` and at MultiFloats' `Float32x2` — see Precision |
 | `test/threading_tests.jl` | the answer does not move with the thread count |
 | `test/device_tests.jl` | the two forms of the criterion agree, the geometry follows the storage, and — with a device — a whole run reproduces the host run |
@@ -1803,12 +1855,12 @@ Julia 1.13 is the floor, and the only version CI tests. Who raised it to
 1.13, when and why, and what it was before, is in
 [HISTORY.md](HISTORY.md#the-julia-floor).
 
-TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.3"` — the `0.3`
-series, not a pin to one release; 0.3 is the release of closed blocks,
-whose layout every vertex-centred driver here follows. Until 0.3 is
-registered, `[sources]` takes TreeAMR and TreeMultiPatch from the
-checkouts beside this one. A resolve
-takes the newest registered `0.2.x`, and the bound is raised only when
+TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.3.3"` — the
+`0.3` series from 0.3.3 on, not a pin to one release. 0.3 is the release
+of closed blocks, whose layout every vertex-centred driver here follows,
+and 0.3.3 the one with `isunified` and an `adapt_to_initial_data!` that
+leaves its state unified (The right-hand-side contract). A resolve
+takes the newest registered `0.3.x`, and the bound is raised only when
 this package comes to need something a newer one added, or when TreeAMR
 breaks its API in a new minor series. Its earlier values are in
 [HISTORY.md](HISTORY.md#the-treeamr-bound).

@@ -23,6 +23,9 @@ using SpecialFunctions: besselj0
     # the annulus, then the seven-patch ball.
     include("patch_tests.jl")
     include("ball_tests.jl")
+    # TreeAMR's rule that every stored state is unified, on every kind of
+    # face the studies above use.
+    include("unified_tests.jl")
     include("type_tests.jl")
     include("device_tests.jl")
 end
