@@ -40,19 +40,87 @@ non-goals").
 
 ## Commands
 
-Run the tests:
+The tests run in tiers, each run within a budget, by the rules of
+TreeAMR's [`TESTING.md`](https://github.com/eschnett/TreeAMR.jl/blob/main/TESTING.md),
+which hold for every Tree* repository; `CODE.md`, "Tests", says what is
+in which tier here and what each run measured. The tier is
+`TREEWAVE_TEST_TIER` (`quick` unless set, `gate`, `full`). A run sizes
+itself by its core budget (`TREE_TEST_CORES`, three unless set), never by
+the machine, and takes the machine-wide test lock, so that one test run
+is active on the laptop at a time; it waits for the lock and says who
+holds it. The thread-independence test's subprocess is the one this
+suite starts, and counts against the budget (two to four threads, the
+budget's).
+
+**Before opening a pull request, run the local run**: the quick tier in
+three processes of one thread, then the thread-independence test.
+`JULIA_NUM_PRECOMPILE_TASKS=3` keeps precompilation, which the runner
+cannot bound, to the same three cores:
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test()'
+JULIA_NUM_PRECOMPILE_TASKS=3 julia --project=. -e 'using Pkg; Pkg.test()'
 ```
 
-And, because the RHS kernel is `@inbounds`, also run them with the
-checks put back -- this is what CI does, and it is the only thing that
-can catch the annotation being wrong:
+and the local run's device half, `device_tests.jl` on Metal in
+`Float32`, in the GPU environment below:
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])'
+TREEWAVE_TEST_BACKEND=metal julia --project=/tmp/twgpu test/runtests.jl device_tests
 ```
+
+The RHS kernel is `@inbounds`, so the bounds-checked run is GitHub's and
+the gate's, which put the checks back; on the laptop it is a choice, and
+recompiles every dependency once:
+
+```bash
+JULIA_NUM_PRECOMPILE_TASKS=3 julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--check-bounds=yes"])'
+```
+
+**Not on the laptop**: the gate tier, and benchmarks. They are cluster
+jobs. While developing, run the test files of what you changed, by name,
+under the same budget and lock: `runtests.jl` runs the files it is given
+in its own process, whatever their tier; testsets marked for a later
+tier are still left out, and listed. Every test file runs on its own,
+after `test/helpers/` (`CODE.md`, "Tests"). `test/Project.toml` locates
+TreeWave (`..`), and TreeAMR and TreeMultiPatch (GitHub `main`), through
+`[sources]`:
+
+```bash
+julia --project=test test/runtests.jl sinewave_tests blast_tests
+```
+
+**Before a merge, the gate**: the gate tier on a cluster, on the pull
+request's head commit, as `jobs/gate.toml` (a CPU node: bounds-checked
+at one thread, and on four threads, side by side) and
+`jobs/gate-gpu.toml` (the device tests on CUDA). `ci/gate.sh` snapshots
+the commit, submits both and reports; with `--post` it sets the commit
+status `gate`, which a session may do on the head commit of a pull
+request it opened and nowhere else. To cancel a gate job use
+`simlaunch cancel`, never `scancel`:
+
+```bash
+ci/gate.sh submit --site symmetry --post
+```
+
+```bash
+ci/gate.sh collect --site symmetry --post
+```
+
+GitHub runs the quick tier on a pull request and on `main`, and the gate
+tier, macOS, coverage and the viewer on a schedule (`CODE.md`, "Tests").
+TreeWave has no test that only the full tier holds.
+
+A tier by name, and a larger budget where the machine is not the
+laptop. The children get the caller's thread count, up to the budget;
+`Pkg.test` does not propagate `-t`, so pass it explicitly:
+
+```bash
+TREEWAVE_TEST_TIER=gate TREE_TEST_CORES=16 julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--threads=4"])'
+```
+
+`TREE_TEST_VERBOSE=1` prints every testset's time, which says what to
+move when a run is over its budget (`test/test_groups.jl` for a file,
+`@tier :gate` for a testset, `@tier_each` for the iterations of one).
 
 To check a change end-to-end the way CI will see it:
 
@@ -67,14 +135,6 @@ dependency):
 julia --project=bin bin/visualize.jl
 ```
 
-`Pkg.test` does not inherit `-t`, so the threaded paths in the suite
-itself need it passed explicitly (the thread-independence test spawns its
-own subprocess either way):
-
-```bash
-julia --project=. -e 'using Pkg; Pkg.test(; julia_args = ["--threads=4"])'
-```
-
 Run anything on a GPU. No device package is a dependency of this package
 or of TreeAMR, so this needs an environment of its own -- once, then
 reuse it:
@@ -83,11 +143,14 @@ reuse it:
 julia --project=/tmp/twgpu -e 'using Pkg; Pkg.develop(path=".")
     Pkg.add(["Metal", "KernelAbstractions", "MultiFloats",
              "OrdinaryDiffEqLowOrderRK", "SciMLBase", "SpecialFunctions",
-             "TreeAMR", "Test"])'
-TREEWAVE_TEST_BACKEND=metal julia --project=/tmp/twgpu test/runtests.jl
+             "Test"])
+    Pkg.add(url="https://github.com/eschnett/TreeAMR.jl", rev="main")'
+TREEWAVE_TEST_BACKEND=metal julia --project=/tmp/twgpu test/runtests.jl device_tests
 julia --project=/tmp/twgpu bin/benchmark.jl --backend=metal --type=f32
 ```
 
+TreeAMR comes from GitHub `main` there for the same reason as in
+`test/Project.toml`: the shared test module is in no release yet.
 `TREEWAVE_TEST_BACKEND` unset runs `test/device_tests.jl` on the CPU
 backend, which is what CI does and is where the criterion-equivalence
 test lives. The viewers need CairoMakie too, so they want a second such
@@ -112,12 +175,13 @@ wall clock. Precompile in an interactive `srun` on the same node type
 before submitting, and do not submit two jobs that would precompile the
 same depot at once.
 
-The full suite takes about 60 seconds, of which the thread-independence
-test is 10 -- it runs `test/thread_workload.jl` in a subprocess, which
-pays Julia's startup and `OrdinaryDiffEq`'s load time again. The other
-slow parts are the type tests, the two convergence sweeps and the 3D
-smoke test; the pulse test is about 5 s and the device tests about 8,
-nearly all of it compiling the two firing kernels.
+The local run takes about 2 minutes on the laptop and its Metal half
+1.5 more. On Symmetry, bounds-checked, the quick tier takes 195 s in
+three processes and the gate 317 s, held up by `ball_refined_tests.jl`
+alone (`CODE.md`, "Tests", has every run). The thread-independence test
+is about 75 s of that: it runs `test/thread_workload.jl` in a
+subprocess, which pays Julia's startup and `OrdinaryDiffEq`'s load time
+again.
 
 ## Things that have bitten before
 
@@ -125,10 +189,12 @@ Each is the rule; the `CODE.md` section named after it has the reason.
 
 - **TreeAMR comes from the General registry, not from the local
   checkout.** A `~/src/jl/TreeAMR` working copy is *not* what is being
-  tested, and neither is upstream `main` any more. If a TreeAMR change is
-  needed, say so — the route is a TreeAMR release, not an edit to that
-  checkout and not a branch pin here ("File layout"). Note the remote has
-  no `master` branch — only `main` and `gh-pages`.
+  tested. If a TreeAMR change is needed, say so — the route is a TreeAMR
+  release, not an edit to that checkout and not a branch pin here ("File
+  layout"). The one exception is temporary: `test/Project.toml` takes
+  TreeAMR from GitHub `main`, since the shared test module is in no
+  release yet ("Tests"); it goes when a release has it. Note the remote
+  has no `master` branch — only `main` and `gh-pages`.
 - **There is exactly one TreeAMR version in the repository, and it is
   `[compat]` in `Project.toml`.** If you raise it, raise it there and
   nowhere else; grep for `TreeAMR` to confirm nothing else names a
@@ -139,11 +205,15 @@ Each is the rule; the `CODE.md` section named after it has the reason.
   rather than for the absence of an error ("File layout").
 - **The floor is Julia 1.13, and CI tests nothing else.** Do not add
   version checks or workarounds for older Julias ("File layout").
-- **A pull request's CI runs only the Linux cells**, without coverage;
-  macOS and coverage run on `main`, weekly and on dispatch, and
-  Markdown-only changes run nothing. So run the full suite locally before
-  opening a pull request: that is the macOS run the pull request does not
-  get ("File layout").
+- **A pull request's CI runs only the quick tier, on Linux**; macOS,
+  coverage, the gate tier and the viewer run on the schedule, and
+  Markdown-only changes run nothing. So run the local run before opening
+  a pull request, and the gate before a merge: those are the macOS and
+  the gate-tier runs the pull request does not get ("Tests").
+- **A test file runs on its own.** A definition that a second test file
+  needs goes in `test/helpers/`, never in a test file; a new file goes
+  into `TEST_FILES` in `test/test_groups.jl`, or no run includes it
+  ("Tests").
 - **The pulse's `∂ₜu` sign is load-bearing.** `u = G(x - t)` gives
   `∂ₜu = -G'` ("Travelling super-Gaussian pulse").
 - **The super-Gaussian order `n` is not free.** It defaults to 1. If you
@@ -296,7 +366,9 @@ Match TreeAMR's style, since the two are read together:
   it is TreeAMR's M20 step 6, after which the entries give way to the
   `[compat]` bound; a release of TreeWave waits for that, since General
   refuses a package whose dependency it does not have. TreeAMR comes from
-  General, bounded by `[compat]` alone.
+  General, bounded by `[compat]` alone, except in `test/Project.toml`,
+  which takes it from GitHub `main` until a release ships the shared
+  test module ("Commands").
 - `main` is committed and published: `origin` is
   `git@github.com:eschnett/TreeWave.jl.git`, and `main` tracks it. Work on a
   branch; do not push, open a pull request, or merge to `main` without being

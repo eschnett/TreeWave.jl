@@ -55,6 +55,12 @@ milestones M5–M8, named below by number, were.
   - [Reproducing it](#reproducing-it)
 - [Driving a run from a script](#driving-a-run-from-a-script)
 - [File layout](#file-layout)
+- [Tests](#tests)
+  - [Tiers](#tiers)
+  - [Processes and the core budget](#processes-and-the-core-budget)
+  - [The gate](#the-gate)
+  - [CI](#ci)
+  - [Measured times](#measured-times)
 - [Measured results](#measured-results)
 - [Possible extensions](#possible-extensions)
 
@@ -1741,12 +1747,19 @@ an intermediate solution.
 | `test/supergaussian_cell_tests.jl` | " |
 | `test/blast_cell_tests.jl` | " |
 | `test/patch_tests.jl` | the metric at every stored point, second-order convergence of the patch Laplacian on the annulus and the seven-patch ball, the Bessel mode's convergence, the refusal of a cell-centred set |
-| `test/ball_tests.jl` | the ball's volume by the quadrature, the plane wave's convergence with and without dissipation, inversion, mirror and quarter-turn symmetry to rounding, each reduced ball's run against its full ball's, the closed ball's energy, full and reduced, the refusal of dissipation at `G = 1` |
+| `test/ball_tests.jl` | the ball's volume by the quadrature, the plane wave's convergence with and without dissipation, inversion, mirror and quarter-turn symmetry to rounding, the closed ball's energy, the refusal of dissipation at `G = 1` |
+| `test/ball_reduced_tests.jl` | each reduced ball's run against its full ball's, and the reduced balls' energy |
+| `test/ball_refined_tests.jl` | two reduced balls refined about the origin against their full balls |
 | `test/unified_tests.jl` | every stored state unified after every step, at zero tolerance, on the refined periodic box (with a control that skips the `unify!`), cell-centred, across regrids, on the annulus, the ball and two reduced balls; the prescribed wall found where the hook writes and following it; the refusal of a prescribed hook without its rate |
 | `test/type_tests.jl` | the drivers at `Float32` and at MultiFloats' `Float32x2` — see Precision |
 | `test/threading_tests.jl` | the answer does not move with the thread count |
 | `test/device_tests.jl` | the two forms of the criterion agree, the geometry follows the storage, and — with a device — a whole run reproduces the host run |
 | `test/thread_workload.jl` | not a test: the standalone run whose digests the above compares across thread counts |
+| `test/runtests.jl` | the suite: the tier's files over as many processes as the core budget allows, or the files named — see Tests |
+| `test/test_groups.jl` | every test file with its tier and weight, and how a run lays them out over processes |
+| `test/helpers/tiers.jl` | `@tier_each`, a tier per iteration of a `for` testset |
+| `jobs/gate.toml`, `jobs/gate-gpu.toml` | the gate's two SimLaunch specs: a CPU node, and one GPU |
+| `ci/gate.sh` | submits the gate on a commit and reports it as the commit status `gate` |
 | `bin/visualize.jl` | CairoMakie viewer for the 1D cases, and the example of driving a run from a script: the sine mode's and the pulse's runs (own environment; see `bin/Project.toml`) |
 | `bin/visualize2d.jl` | CairoMakie viewer for the blast wave — a different figure, not a flag on the other one — and the blast wave's run |
 | `bin/options.jl` | the two viewers' command line, and the operators and ghost width `--ops=` means |
@@ -1755,7 +1768,7 @@ an intermediate solution.
 | `bin/benchmark.jl` | the benchmark's CLI — the one script in `bin/` that uses the *package* environment, since it needs no CairoMakie |
 | `bin/benchmark.sbatch` | the thread and page-placement sweep; a SLURM job and an ordinary shell script at once |
 | `bin/backend.jl` | `--backend=`, shared by all three scripts: loads a device package on demand and runs the work in the world that load created |
-| `.github/workflows/CI.yml` | tests at one thread and at four, on Linux for a pull request and on macOS too for `main`, plus a job that renders the figures on both layouts; coverage is collected and uploaded from the serial macOS cell only, off pull requests |
+| `.github/workflows/CI.yml` | the quick tier on a pull request and on `main`, in two jobs; on a schedule the gate tier on Linux, macOS and for coverage, and a job that renders the figures on both layouts — see Tests |
 
 `bin/visualize.jl` draws four panels per 1D case — the solution, the
 pointwise error in `u`, the indicator τ, and the volume-weighted L2/L∞
@@ -1793,64 +1806,6 @@ fast image path is what lets 820 abutting per-block heatmaps meet without
 hairline seams, and vector output disables it, degrading each block into
 one polygon per cell.
 
-The tests are ported from TreeAMR's own `test/wave_tests.jl`, minus its
-"RHS does not mutate the state vector" testset — that one guards TreeAMR's
-`scatter!`/`gather!` contract rather than anything about the wave
-equation, and belongs upstream where it already lives.
-
-CI runs the test suite on Julia 1.13 in two tiers, the same in every
-Tree* repository: a pull request runs the Linux cells only, without
-coverage, since the author's own run before it is a macOS one; a push to
-`main`, a weekly schedule and a manual dispatch add the macOS cell and
-its coverage. Markdown and `docs/` changes run no CI, and tags are not
-tested. CI also separately renders all three figures — plus the pulse at `Float32`, whose
-conversions the default render does not exercise, and all three again
-cell-centred, which is the one comparison where something visibly moves
-and the only check that both viewers' geometry still comes from
-`coordinates` — and keeps them as artifacts. One extra entry of the matrix runs the suite on **four
-threads**: the thread-independence test spawns a subprocess at the *other*
-count either way, so one threaded job and the serial ones between them
-cover both directions, while a whole extra dimension of the matrix would
-only buy the same guarantee four times over. The figure job
-exists because `bin/` carries its own environment and therefore its own copy
-of the TreeAMR dependency: during development that let the viewer keep
-building against an older TreeAMR than the tests, until it failed on an API
-the tests were already using. Nothing in the test job could have caught that.
-
-**CI builds precompiled code for one fixed CPU per OS**:
-`JULIA_CPU_TARGET=x86-64-v3` on Linux (AVX2 and FMA, which every runner
-has) and `apple-m1` on macOS (the oldest Apple Silicon).
-GitHub's `ubuntu-latest` runners do not all have the same CPU, the cache
-key does not name one, and code built for `native` is refused by a runner
-with a different CPU. Julia then rebuilds everything, which for the
-figure job means 4–7 minutes of Makie on a cache *hit*. A single target
-costs no more to build than `native` and keeps the cache the same size;
-the price is AVX-512 going unused on the runners that have it. A list
-of targets, as the official Julia builds use, would keep it, but builds
-every package once per entry. Each job prints
-its runner's CPU before the cache step, so a cache that was restored and
-rebuilt anyway can be matched with the machine that saved it. The target
-is part of the cache key (`cache-name`): Julia does not refuse a cached
-file built for a different target as long as the CPU can run it, so
-without the key a change of target would go on restoring the old files.
-macOS needs the fixed target as much: GitHub documents its arm64 runners
-as all M1, but runs some of them on an M2 Pro, which is the likely
-reason a `native` cache was once refused there. The cache now holds
-across CPU models on both, Intel and AMD on Linux, M1 and M2 Pro on
-macOS.
-The measurements are in
-[HISTORY.md](HISTORY.md#precompiled-code-and-mixed-runners).
-
-**No CI runner has a GPU**, so `test/device_tests.jl` runs there on the
-CPU backend, which needs no device package and is the default. That is
-less of a gap than it sounds, because the assertion most worth guarding
-is the one that needs no device: the two forms of the refinement
-criterion must agree, on both centerings, and both forms are available on
-the CPU backend. What CI
-cannot check is that a device run *works* — for that, add a device
-package to an environment of your own and set `TREEWAVE_TEST_BACKEND`;
-see [Running on a device](#running-on-a-device).
-
 Julia 1.13 is the floor, and the only version CI tests. Who raised it to
 1.13, when and why, and what it was before, is in
 [HISTORY.md](HISTORY.md#the-julia-floor).
@@ -1863,7 +1818,12 @@ leaves its state unified (The right-hand-side contract). A resolve
 takes the newest registered `0.3.x`, and the bound is raised only when
 this package comes to need something a newer one added, or when TreeAMR
 breaks its API in a new minor series. Its earlier values are in
-[HISTORY.md](HISTORY.md#the-treeamr-bound).
+[HISTORY.md](HISTORY.md#the-treeamr-bound). The one exception is
+temporary: `test/Project.toml` takes TreeAMR from GitHub `main` through
+`[sources]`, since the shared test module the suite includes from it
+([Tests](#tests)) is in no release yet (0.3.3 does not have it); `main`
+then differed from 0.3.3 in its tests and documents only. The entry
+goes, and the bound is raised, when a release has the module.
 
 That is still a moving target, and deliberately so; what changed is the
 size of the step. Development against a branch meant the mesh could move
@@ -1897,6 +1857,199 @@ floor of 1.13 more than covers. `bin/benchmark.jl` is the exception: it
 runs against the root project, because asking a compute node to build
 Cairo in order to time a Laplacian would be absurd, and it is therefore
 not part of the viewer CI job.
+
+## Tests
+
+The tests run in three nested tiers, each run within a budget, by the
+rules of TreeAMR's
+[`TESTING.md`](https://github.com/eschnett/TreeAMR.jl/blob/main/TESTING.md),
+which hold for every Tree* repository; this section says only what is
+TreeWave's. The test files, and what each claims, are in [File
+layout](#file-layout). They are ported from TreeAMR's own
+`test/wave_tests.jl`, minus its "RHS does not mutate the state vector"
+testset — that one guards TreeAMR's `scatter!`/`gather!` contract rather
+than anything about the wave equation, and belongs upstream where it
+already lives.
+
+### Tiers
+
+`TREEWAVE_TEST_TIER` chooses the tier: `quick` unless set, `gate`,
+`full`. `test/test_groups.jl` gives each test file the first tier that
+runs it; `@tier :gate @testset …` (TreeAMR's shared `TreeTests`) does the
+same for a testset, and `@tier_each` (`test/helpers/tiers.jl`, this
+repository's own) for each iteration of a `for` testset, which is what
+lets a claim keep one instantiation in the quick tier and give the rest
+to the gate. A testset left out is still a testset there, holding one
+skipped test that the summary counts as broken, and each process ends
+with the names of what it left out. A file named on the command line
+runs whatever its tier.
+
+- **Quick** keeps every claim at its cheapest instantiation: `D = 1`,
+  vertex centring, one float type. That is the whole of
+  `refinement_tests.jl`, `supergaussian_tests.jl` and `blast_tests.jl`
+  (the blast wave is 2D only); `sinewave_tests.jl` and `unified_tests.jl`
+  at `D = 1`; on patches the annulus, the first Bessel mode, and the
+  ball's volume, symmetries, energy and refusal with one reduced ball
+  (`:quarter_bitant`, the smallest with a turned seam); the type tests in
+  `Float32`, the leak detector, beside the bridged `Base` gaps for every
+  type and the same mesh at `Float32` as at `Float64`; the two forms of
+  the criterion agreeing on the CPU backend in `Float64`, both centerings,
+  1D and 2D; and the thread-independence test.
+- **Gate** is everything else, which is the whole suite: the same claims
+  at `D = 2` and in 3D, the three cell-centred studies
+  (`*_cell_tests.jl`), the ball's plane-wave convergence, the six other
+  reductions and the two refined about the origin
+  (`ball_refined_tests.jl`), the patch Laplacian on the ball and the
+  second Bessel mode, the type tests in `Float64` and `Float32x2` and the
+  blast wave in `Float32`, and the criterion in `Float32`.
+- **Full** holds nothing of its own; TreeWave has no test that runs long
+  rather than compiles much.
+
+The cell-centred studies are in the gate tier whole, since they are the
+other centering of claims the vertex-centred files make; the cell-centred
+code still runs in the quick tier through the criterion's comparison in
+`device_tests.jl` and the trivially unified state in `unified_tests.jl`.
+
+### Processes and the core budget
+
+The suite is bound by compilation, which is serial within a process, so
+a run splits it over processes, as many as its **core budget** allows
+(`TREE_TEST_CORES`, three unless set), never sized by the machine.
+`test/runtests.jl` with no file names lays the run out with
+`suite_plan`: the plain files in groups balanced by their weights
+(`pack_groups`), one process of one thread each when the run was started
+at one thread, and `threading_tests.jl` in a process of its own after
+the groups, or beside them on a budget of eight cores or more. That
+layout is TreeAMR's `test/test_groups.jl`, copied and cut down, since
+the shared module does not have it. The process that starts the others
+only waits and does not count; the thread-independence test's subprocess
+does, and runs at the budget's thread count, two to four, while the
+process that started it waits. `--plain` and `--subprocesses` narrow a
+run to the groups or to the threading test, which are CI's two quick
+jobs.
+
+What makes any split correct is that **every test file runs on its own**
+after the helper files: each states its own imports, and a definition a
+second test file needs belongs in `test/helpers/`. A file that
+`TEST_FILES` does not name fails the suite rather than running in no
+tier. A run holds the machine-wide test lock (`with_test_lock`), and a
+CI runner or a Slurm job takes none.
+
+### The gate
+
+`jobs/gate.toml` runs the gate tier on one CPU node two ways side by
+side, each on its share of the node's cores: under `--check-bounds=yes`
+at one thread (budget 20: every file its own process, the threading
+test beside them), and at four threads (budget 60). TreeWave has no MPI
+test, so there is no third run. `jobs/gate-gpu.toml` runs
+`device_tests.jl` on CUDA on one GPU, the only place before a merge where
+a whole run in `Float64` on a device is compared with the host run.
+`ci/gate.sh submit` snapshots a commit as the study
+`treewave-gate-<sha>` and submits both; `ci/gate.sh collect` reads each
+run's last line and, with `--post`, sets the commit status `gate`.
+
+### CI
+
+`CI.yml` holds TESTING.md's two GitHub runs. A pull request and a push
+to `main` run the **quick** tier on Linux with `check_bounds: yes`,
+uninstrumented, in two jobs of at most ten minutes (a timeout of
+fifteen): the plain files in three processes, and the threading test.
+`check_bounds: yes` is stated rather than left to the action's default
+because the RHS kernel is `@inbounds` ([What bounds checking
+costs](#what-bounds-checking-costs)). The **scheduled** run is the gate
+tier, daily when `main` got a commit in the last day and every Monday
+regardless, at TreeWave's staggered minute: on Linux at one thread and
+at four with bounds checks, on macOS, and once more on Linux for
+coverage, without forced bounds checks (`--code-coverage` with
+`--check-bounds=yes` miscompiles on GitHub's AVX-512 runners under Julia
+1.13); and the viewer job, which renders all three figures — plus the
+pulse at `Float32`, whose conversions the default render does not
+exercise, and all three again cell-centred, which is the one comparison
+where something visibly moves and the only check that both viewers'
+geometry still comes from `coordinates` — and keeps them as artifacts.
+The figure job exists because `bin/` carries its own environment and
+therefore its own copy of the TreeAMR dependency: during development
+that let the viewer keep building against an older TreeAMR than the
+tests, until it failed on an API the tests were already using. Markdown
+and `docs/` changes run no CI, and tags are not tested.
+
+**CI builds precompiled code for one fixed CPU per OS**:
+`JULIA_CPU_TARGET=x86-64-v3` on Linux (AVX2 and FMA, which every runner
+has) and `apple-m1` on macOS (the oldest Apple Silicon).
+GitHub's `ubuntu-latest` runners do not all have the same CPU, the cache
+key does not name one, and code built for `native` is refused by a runner
+with a different CPU. Julia then rebuilds everything, which for the
+figure job means 4–7 minutes of Makie on a cache *hit*. A single target
+costs no more to build than `native` and keeps the cache the same size;
+the price is AVX-512 going unused on the runners that have it. A list
+of targets, as the official Julia builds use, would keep it, but builds
+every package once per entry. Each job prints
+its runner's CPU before the cache step, so a cache that was restored and
+rebuilt anyway can be matched with the machine that saved it. The target
+is part of the cache key (`cache-name`): Julia does not refuse a cached
+file built for a different target as long as the CPU can run it, so
+without the key a change of target would go on restoring the old files.
+macOS needs the fixed target as much: GitHub documents its arm64 runners
+as all M1, but runs some of them on an M2 Pro, which is the likely
+reason a `native` cache was once refused there. The cache now holds
+across CPU models on both, Intel and AMD on Linux, M1 and M2 Pro on
+macOS.
+The measurements are in
+[HISTORY.md](HISTORY.md#precompiled-code-and-mixed-runners).
+
+**No CI runner has a GPU**, so `test/device_tests.jl` runs there on the
+CPU backend, which needs no device package and is the default. That is
+less of a gap than it sounds, because the assertion most worth guarding
+is the one that needs no device: the two forms of the refinement
+criterion must agree, on both centerings, and both forms are available on
+the CPU backend. What CI
+cannot check is that a device run *works*: the local run checks it on
+Metal in `Float32`, and the gate on CUDA in both types (below); see
+[Running on a device](#running-on-a-device).
+
+
+### Measured times
+
+Measured on Symmetry with Julia 1.13.4, each run sized by its budget
+alone: the CPU runs on EPYC 7543 nodes (jobs 623906 and 623959), the
+device tests on one H200 (job 623907), 2026-12-02.
+
+| run | layout | wall |
+|---|---|---|
+| quick, `--check-bounds=yes`, `--plain` (CI's first job) | 3 groups (budget 3) | 121 s |
+| quick, `--check-bounds=yes`, `--subprocesses` (CI's second job) | the threading test and its subprocess at 3 threads | 77 s |
+| quick, `--check-bounds=yes`, both halves (the local run's layout) | 3 groups, then the threading test | 195 s |
+| gate, `--check-bounds=yes`, one thread | 14 processes, the threading test beside them (budget 20) | 317 s |
+| gate, four threads | 14 processes, the same beside them (budget 60) | 111 s |
+| gate, `device_tests.jl` on CUDA, `Float64` and `Float32` | one process of two threads | 204 s |
+
+The gate's time is `ball_refined_tests.jl`'s, 312 s alone in its process
+under bounds checks against 106 s at four threads without them: a run is
+no faster than its heaviest file, and the two refined reduced balls are
+3D evolutions of three levels whose kernels bounds checks slow by about
+three, where the rest of the suite is bound by compilation. The next
+largest are `ball_reduced_tests.jl` (170 s), `ball_tests.jl` (152 s) and
+`type_tests.jl` (94 s); every other file takes 21 to 82 s.
+`ball_tests.jl` was one file of 200 s on the laptop before it was split,
+which would have been over 600 s in the gate. A test process peaked at
+0.7 to 1.4 GB resident on the CPU node, and 2.1 GB with CUDA loaded.
+
+A GitHub job adds setup and, on a cache miss, precompilation (TreeAMR's
+quick jobs: 105 and 130 s) to the tests, and runs them about 15 % slower
+than Symmetry (TreeAMR's 355 s against 305 s), so the quick jobs come
+to about five and four minutes; measured on GitHub **(open)** until the
+pull request that brought the tiers runs. Before the tiers a
+pull-request cell ran the whole suite for 10m25 of tests at one thread
+(run 46790905942).
+
+On the laptop (M3 Pro, Julia 1.13.4, another session's work holding a
+load of 4 to 11 on its twelve cores) the local run took 114 s through
+`Pkg.test()`: three groups of 45, 46 and 67 s and the threading test in
+39 s, 1.1 to 1.3 GB a process; bounds-checked, 116 s. Its device half,
+`device_tests.jl` on Metal in `Float32`, took 80 s, 60 of them the
+comparison of a whole run with the host's, so the local run is about
+three and a quarter minutes of its five. Without bounds checks the
+laptop runs a file in about half the time Symmetry takes with them.
 
 ## Measured results
 

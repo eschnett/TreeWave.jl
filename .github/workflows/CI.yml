@@ -53,7 +53,7 @@ jobs:
       matrix:
         part: [plain, subprocesses]
     # Precompiled code is built for one fixed CPU, not the runner's own
-    # (CODE.md, "Tests", *CI*): GitHub's runners have different x86 CPUs,
+    # (CODE.md, "Tests", "CI"): GitHub's runners have different x86 CPUs,
     # and a cache built for `native` on one is refused by another.
     env:
       JULIA_CPU_TARGET: "x86-64-v3"
