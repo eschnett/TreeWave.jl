@@ -41,6 +41,8 @@ layouts — and, as its other half, conservation at coarse-fine faces
   - [M3 Pro timings before M8](#m3-pro-timings-before-m8)
 - [Driving a run from a script](#driving-a-run-from-a-script)
   - [The viewers stopped watching through `observer`](#the-viewers-stopped-watching-through-observer)
+- [Tests](#tests)
+  - [Test tiers and budgets](#test-tiers-and-budgets)
 - [Measured results](#measured-results)
   - [The blast wave's L2 rate](#the-blast-waves-l2-rate)
 - [Dependencies and the Julia floor](#dependencies-and-the-julia-floor)
@@ -493,6 +495,56 @@ renders and the cell-centred blast wave differ in their τ panels and
 nowhere else; the other four are identical byte for byte. Two flags went:
 `--dim=`, which accepted only 1, and the 2D viewer's `--n=`, which the
 blast wave's exact solution rejects for anything but 1.
+
+## Tests
+
+### Test tiers and budgets
+
+On 2026-12-02 Erik put every Tree* repository on three nested test tiers
+(`quick`, `gate`, `full`) and five runs with budgets; the rules are
+TreeAMR's `TESTING.md`, and TreeAMR's `HISTORY.md` ("Development
+environment and CI") has why. TreeWave was converted the same day as the
+pilot for the other nine repositories, chosen as small but
+representative: twelve test files, a pull-request CI of 11 to 17 minutes
+in two Linux cells plus a viewer job of 6 to 8, a device backend switch,
+and no MPI test. The suite had grown from 3–6 min in a CI cell on
+2026-11-05 to 10m25 of tests in the one-thread Linux cell on 2026-12-02
+(run 46790905942), mostly with the seven-patch ball and its reductions
+(M20, M21).
+
+What was built. `test/runtests.jl` includes TreeAMR's shared
+`TreeTests`, from TreeAMR's GitHub `main` through `test/Project.toml`'s
+`[sources]` until a release ships it, and lays a run out over processes
+by a copy of TreeAMR's `test/test_groups.jl`, which the shared module
+does not have. The files already ran on their own but for one import:
+`threading_tests.jl` took `besselj0` from `runtests.jl`.
+`ball_tests.jl`, 200 of the suite's 400 s on the laptop, was split in
+three. `@tier_each`, a tier per iteration of a `for` testset, was added
+locally (`test/helpers/tiers.jl`), since the shared `@tier` marks a whole
+testset and the quick tier's rule, one instantiation a claim, is about
+iterations here: `D = 1` and not 2, `Float32` and not `Float64` or
+`Float32x2`, one reduced ball of seven. The thread-independence test's
+second thread count became the budget's, two to four, where it had been
+the machine's up to four. The quick CI job runs in two halves, as
+TreeAMR's does; the viewer, macOS and coverage (moved to Linux) went to
+the schedule, which became daily when `main` changed and weekly
+regardless.
+
+Measured on Symmetry (CODE.md, "Tests", has the table): the gate's CPU
+node in 317 s bounds-checked and 111 s on four threads (job 623906), the
+device tests on an H200 in 204 s (job 623907), the quick tier
+bounds-checked on three cores in 198 s with placeholder weights (job
+623908) and 195 s with the measured ones (job 623959; CI's halves 121
+and 77 s). The weights balanced the three groups (94–117 s against
+77–121 s) without shortening the slowest by much. On the laptop the
+quick tier took 98 s, 116 s bounds-checked, and 107 s with the final
+weights, and the device tests on Metal 80 s.
+
+Tried and dropped: one quick CI job with the threading test after the
+groups (195 s of tests on Symmetry where the two halves are 121 and 77 s
+apart); the cell-centred studies at `D = 1` in the quick tier, since they
+are the other centering of the vertex-centred claims and the cell-centred
+code still runs there through `device_tests.jl` and `unified_tests.jl`.
 
 ## Measured results
 

@@ -1,31 +1,89 @@
+# The test suite (TreeAMR's TESTING.md has the rules; "Tests" in CODE.md
+# what is in which tier). With no arguments it runs the files of this
+# run's tier, `TREEWAVE_TEST_TIER` (`quick` unless set; `gate`, `full`),
+# split over as many processes as the core budget allows,
+# `TREE_TEST_CORES` (3 unless set), holding the machine-wide test lock.
+# With test file names as arguments it runs those, in this process:
+#
+#     julia --project=test test/runtests.jl sinewave_tests blast_tests
+#
+# which is also how each process of the suite is started. `--plain` and
+# `--subprocesses` narrow the suite to the files that start no subprocess
+# of their own, or to the one that does (the thread-independence test):
+# the two halves CI runs as two jobs. `TREE_TEST_VERBOSE=1` prints every
+# testset's time.
+#
+# The shared test code comes from the TreeAMR this suite tests against,
+# which ships its `test/` directory; until a release has it,
+# `test/Project.toml` takes TreeAMR from GitHub `main`.
+
 using Test
 using TreeAMR
-using TreeWave
-using SpecialFunctions: besselj0
 
-# The suite is expected to pass, with identical numbers, at any thread
-# count; CI runs it at one and at four.
-@info "Running the tests on $(Threads.nthreads()) thread(s)"
+include(joinpath(pkgdir(TreeAMR), "test", "shared", "TreeTests.jl"))
+using .TreeTests
 
-@testset "TreeWave.jl" begin
-    include("refinement_tests.jl")
-    include("threading_tests.jl")
-    include("sinewave_tests.jl")
-    include("supergaussian_tests.jl")
-    include("blast_tests.jl")
-    # The same three studies cell-centred, so that the numbers measured
-    # before vertex centring became the default stay under test rather
-    # than becoming a paragraph in `CODE.md`. See "Centerings" there.
-    include("sinewave_cell_tests.jl")
-    include("supergaussian_cell_tests.jl")
-    include("blast_cell_tests.jl")
-    # The wave equation on patches, vertex-centred only (TreeAMR's M20):
-    # the annulus, then the seven-patch ball.
-    include("patch_tests.jl")
-    include("ball_tests.jl")
-    # TreeAMR's rule that every stored state is unified, on every kind of
-    # face the studies above use.
-    include("unified_tests.jl")
-    include("type_tests.jl")
-    include("device_tests.jl")
+const TIER = set_tier!("TreeWave")
+include("test_groups.jl")
+
+const VERBOSE = get(ENV, "TREE_TEST_VERBOSE", "") == "1"
+
+const START = time()
+const PASSED = Ref(false)
+
+const OPTIONS = filter(startswith("--"), ARGS)
+const NAMED = filter(!startswith("--"), ARGS)
+issubset(OPTIONS, ("--plain", "--subprocesses")) ||
+    throw(ArgumentError("the options are --plain (the files that start no subprocess) " *
+                        "and --subprocesses (the one that does); got " * join(OPTIONS, " ")))
+
+if isempty(NAMED)
+    # The suite: this process starts the others and waits for them.
+    const PLAN = suite_plan(filter(f -> f.spawns ? !("--plain" in OPTIONS) :
+                                        !("--subprocesses" in OPTIONS), tier_files()))
+    const NPROCESSES = max(length(PLAN.groups) + PLAN.beside, !isempty(PLAN.spawning))
+    @info "Running the $TIER tier of the tests in $(length(PLAN.groups)) process(es) " *
+          "of $(PLAN.threads) thread(s), on a budget of $(PLAN.budget) cores"
+    try
+        with_test_lock() do
+            @testset "TreeWave.jl" begin
+                @testset "Every test file is in a tier" begin
+                    # A file that `TEST_FILES` does not name runs in no
+                    # tier, and nothing else would notice.
+                    @test isempty(unlisted_test_files())
+                end
+                run_suite(PLAN)
+            end
+        end
+        PASSED[] = true
+    finally
+        report_left_out(; files=left_out_files())
+        println("\nAt most $NPROCESSES test process(es) at a time.")
+        report_outcome("TreeWave", PASSED[], time() - START)
+    end
+else
+    using TreeWave
+
+    foreach(include, TEST_HELPERS)
+
+    const SELECTED = selected_test_files(NAMED)
+    @info "Running $(length(SELECTED)) test file(s) in the $TIER tier on " *
+          "$(Threads.nthreads()) thread(s)"
+
+    try
+        with_test_lock() do
+            @testset verbose = VERBOSE "TreeWave.jl" begin
+                for file in SELECTED
+                    timed(file) do
+                        include("$file.jl")
+                    end
+                end
+            end
+        end
+        PASSED[] = true
+    finally
+        report_times()
+        report_left_out()
+        report_outcome("TreeWave", PASSED[], time() - START)
+    end
 end

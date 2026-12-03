@@ -27,7 +27,9 @@ function rhs_without_unify!(du, u, p::WaveProblem, t)
     return nothing
 end
 
-@testset "The state stays unified at every step on a refined periodic box: D=$D" for D in (1, 2)
+# `D = 1` in the quick tier, `D = 2` in the gate's (CODE.md, "Tests").
+@tier_each (D == 1 ? :quick : :gate) @testset "The state stays unified at every step on a refined periodic box: D=$D" for
+        D in (1, 2)
     # Coarse-fine faces, same-level faces and the periodic wrap, where
     # data written from positions disagrees in the last bit. A copy at a
     # coarse-fine face drifts by the coarse grid's truncation error if
@@ -141,7 +143,8 @@ end
     @test maximum(abs, (us[end] .- exact)[onwall]) < 2e-9
 end
 
-@testset "A reduced ball's state stays unified at every step: $sym" for
+# The unrefined reduction in the quick tier, the refined one in the gate's.
+@tier_each (sym === :quarter_bitant ? :quick : :gate) @testset "A reduced ball's state stays unified at every step: $sym" for
         (sym, kw) in ((:quarter_bitant, (; roots=(2, 1))),
                       (:octant, (; roots=(4, 2), refine=1 / 2)))
     # Mirror planes, a turned seam and, refined, coarse-fine faces across

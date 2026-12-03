@@ -34,7 +34,7 @@ a wave equation and the one where restriction across a coarse-fine
 interface is exact injection — so only the prolongation order enters the
 global convergence rate, and one ghost plane suffices at order 4 where
 cell centring needs two. `cellcentered(D)` runs the same studies for
-comparison, and does so in CI. "Centerings" in [CODE.md](CODE.md) has what
+comparison, and does so in the tests' gate tier. "Centerings" in [CODE.md](CODE.md) has what
 changes and what, measurably, does not.
 
 On TreeAMR's forests of patches, with the maps of
@@ -49,7 +49,7 @@ TreeAMR interpolates; both converge at second order. "Patches" in
 ## Running it
 
 ```bash
-julia --project=. -e 'using Pkg; Pkg.test()'   # the acceptance tests
+julia --project=. -e 'using Pkg; Pkg.test()'   # the quick tier of the tests
 julia --project=bin bin/visualize.jl           # solution, error, error norms
 julia --project=bin bin/visualize.jl --type=f32   # the same run, single precision
 julia --project=bin bin/visualize.jl --centering=cell   # and the other layout
@@ -70,6 +70,12 @@ type, and both viewers and the benchmark take `--backend=cuda|metal`. No
 device package is a dependency of this one. "Running on a device" in
 [CODE.md](CODE.md) has what that buys on an M3 Pro and on an H200, both
 tables, and the reason they differ.
+
+A bare `Pkg.test()` runs the quick tier on a budget of three cores;
+`TREEWAVE_TEST_TIER=gate` runs everything, and is meant for a cluster
+node. The tiers follow TreeAMR's
+[`TESTING.md`](https://github.com/eschnett/TreeAMR.jl/blob/main/TESTING.md);
+"Tests" in [CODE.md](CODE.md) says what is in which.
 
 ## Design
 
