@@ -546,6 +546,17 @@ apart); the cell-centred studies at `D = 1` in the quick tier, since they
 are the other centering of the vertex-centred claims and the cell-centred
 code still runs there through `device_tests.jl` and `unified_tests.jl`.
 
+The local copies went on 2026-12-04 (Erik's request that day), with
+TreeAMR 0.3.4, the first release that ships the shared module, which by
+then had all three: the layout over processes (`suite_plan`,
+`run_suite` and their helpers, now taking the file list and the
+runner's path), `@tier_each`, and the gate script, which works on the
+repository it is called in. `test/test_groups.jl` kept the list of files,
+`SPAWNING_CORES` and its own minimum weight for a group, 30 s, half the
+shared default; `test/helpers/` went; and `ci/gate.sh` became the two
+lines of TreeAMR's TESTING.md that run TreeAMR's script from the test
+environment's TreeAMR.
+
 ## Measured results
 
 ### The blast wave's L2 rate
@@ -596,7 +607,11 @@ the ball had used until then, went with it. It was `"0.3.1"` from
 2026-11-30, when closed blocks (TreeAMR's M22) and M21 were registered
 and both packages came from General, until 2026-12-01, when TreeAMR 0.3.3
 added `isunified` and ended `adapt_to_initial_data!` with a fill ([Every
-stored state unified](#every-stored-state-unified)).
+stored state unified](#every-stored-state-unified)). It was `"0.3.3"`
+until 2026-12-04, when TreeAMR 0.3.4 shipped the shared test module the
+suite includes, and the test environment's `[sources]` entry for
+TreeAMR's GitHub `main`, there since the tiers ([Test tiers and
+budgets](#test-tiers-and-budgets)), went with it.
 
 ### From two branch pins to one bound
 

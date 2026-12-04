@@ -1756,10 +1756,9 @@ an intermediate solution.
 | `test/device_tests.jl` | the two forms of the criterion agree, the geometry follows the storage, and — with a device — a whole run reproduces the host run |
 | `test/thread_workload.jl` | not a test: the standalone run whose digests the above compares across thread counts |
 | `test/runtests.jl` | the suite: the tier's files over as many processes as the core budget allows, or the files named — see Tests |
-| `test/test_groups.jl` | every test file with its tier and weight, and how a run lays them out over processes |
-| `test/helpers/tiers.jl` | `@tier_each`, a tier per iteration of a `for` testset |
+| `test/test_groups.jl` | every test file with its tier and weight, and the cores the threading test's subprocess takes; the layout over processes is TreeAMR's shared `TreeTests` |
 | `jobs/gate.toml`, `jobs/gate-gpu.toml` | the gate's two SimLaunch specs: a CPU node, and one GPU |
-| `ci/gate.sh` | submits the gate on a commit and reports it as the commit status `gate` |
+| `ci/gate.sh` | runs TreeAMR's gate script on this repository: submits the gate on a commit and reports it as the commit status `gate` |
 | `bin/visualize.jl` | CairoMakie viewer for the 1D cases, and the example of driving a run from a script: the sine mode's and the pulse's runs (own environment; see `bin/Project.toml`) |
 | `bin/visualize2d.jl` | CairoMakie viewer for the blast wave — a different figure, not a flag on the other one — and the blast wave's run |
 | `bin/options.jl` | the two viewers' command line, and the operators and ghost width `--ops=` means |
@@ -1810,20 +1809,18 @@ Julia 1.13 is the floor, and the only version CI tests. Who raised it to
 1.13, when and why, and what it was before, is in
 [HISTORY.md](HISTORY.md#the-julia-floor).
 
-TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.3.3"` — the
-`0.3` series from 0.3.3 on, not a pin to one release. 0.3 is the release
-of closed blocks, whose layout every vertex-centred driver here follows,
-and 0.3.3 the one with `isunified` and an `adapt_to_initial_data!` that
-leaves its state unified (The right-hand-side contract). A resolve
-takes the newest registered `0.3.x`, and the bound is raised only when
-this package comes to need something a newer one added, or when TreeAMR
-breaks its API in a new minor series. Its earlier values are in
-[HISTORY.md](HISTORY.md#the-treeamr-bound). The one exception is
-temporary: `test/Project.toml` takes TreeAMR from GitHub `main` through
-`[sources]`, since the shared test module the suite includes from it
-([Tests](#tests)) is in no release yet (0.3.3 does not have it); `main`
-then differed from 0.3.3 in its tests and documents only. The entry
-goes, and the bound is raised, when a release has the module.
+TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.3.4"` — the
+`0.3` series from 0.3.4 on, not a pin to one release. 0.3 is the release
+of closed blocks, whose layout every vertex-centred driver here follows;
+0.3.3 the one with `isunified` and an `adapt_to_initial_data!` that
+leaves its state unified (The right-hand-side contract); and 0.3.4 the
+first that ships the shared test module the suite includes from it
+([Tests](#tests)). A resolve takes the newest registered `0.3.x`, and
+the bound is raised only when this package or its suite comes to need
+something a newer one added, or when TreeAMR breaks its API in a new
+minor series. Its earlier values are in
+[HISTORY.md](HISTORY.md#the-treeamr-bound). The test environment takes
+TreeAMR from General too, under the same bound.
 
 That is still a moving target, and deliberately so; what changed is the
 size of the step. Development against a branch meant the mesh could move
@@ -1875,13 +1872,15 @@ already lives.
 
 `TREEWAVE_TEST_TIER` chooses the tier: `quick` unless set, `gate`,
 `full`. `test/test_groups.jl` gives each test file the first tier that
-runs it; `@tier :gate @testset …` (TreeAMR's shared `TreeTests`) does the
-same for a testset, and `@tier_each` (`test/helpers/tiers.jl`, this
-repository's own) for each iteration of a `for` testset, which is what
-lets a claim keep one instantiation in the quick tier and give the rest
-to the gate. A testset left out is still a testset there, holding one
-skipped test that the summary counts as broken, and each process ends
-with the names of what it left out. A file named on the command line
+runs it; `@tier :gate @testset …` does the same for a testset, and
+`@tier_each` for each iteration of a `for` testset, which is what lets a
+claim keep one instantiation in the quick tier and give the rest to the
+gate. Both are TreeAMR's shared `TreeTests`, as is the layout of a run
+over processes; `test/test_groups.jl` holds the list of files, their
+weights, and the cores the threading test's subprocess uses. A testset
+left out is still a testset there, holding one skipped test that the
+summary counts as broken, and each process ends with the names of what
+it left out. A file named on the command line
 runs whatever its tier.
 
 - **Quick** keeps every claim at its cheapest instantiation: `D = 1`,
@@ -1946,7 +1945,9 @@ test, so there is no third run. `jobs/gate-gpu.toml` runs
 a whole run in `Float64` on a device is compared with the host run.
 `ci/gate.sh submit` snapshots a commit as the study
 `treewave-gate-<sha>` and submits both; `ci/gate.sh collect` reads each
-run's last line and, with `--post`, sets the commit status `gate`.
+run's last line and, with `--post`, sets the commit status `gate`. The
+script is TreeAMR's, which `ci/gate.sh` here runs from the TreeAMR the
+test environment has, so that environment must be instantiated first.
 
 ### CI
 

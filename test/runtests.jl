@@ -13,9 +13,8 @@
 # the two halves CI runs as two jobs. `TREE_TEST_VERBOSE=1` prints every
 # testset's time.
 #
-# The shared test code comes from the TreeAMR this suite tests against,
-# which ships its `test/` directory; until a release has it,
-# `test/Project.toml` takes TreeAMR from GitHub `main`.
+# The shared test code, `TreeTests`, comes from the TreeAMR this suite
+# tests against, which ships its `test/` directory.
 
 using Test
 using TreeAMR
@@ -40,8 +39,10 @@ issubset(OPTIONS, ("--plain", "--subprocesses")) ||
 if isempty(NAMED)
     # The suite: this process starts the others and waits for them.
     const PLAN = suite_plan(filter(f -> f.spawns ? !("--plain" in OPTIONS) :
-                                        !("--subprocesses" in OPTIONS), tier_files()))
-    const NPROCESSES = max(length(PLAN.groups) + PLAN.beside, !isempty(PLAN.spawning))
+                                        !("--subprocesses" in OPTIONS),
+                                   tier_files(TEST_FILES));
+                            spawning_cores=SPAWNING_CORES, group_seconds=GROUP_SECONDS)
+    const NPROCESSES = suite_processes(PLAN)
     @info "Running the $TIER tier of the tests in $(length(PLAN.groups)) process(es) " *
           "of $(PLAN.threads) thread(s), on a budget of $(PLAN.budget) cores"
     try
@@ -50,23 +51,21 @@ if isempty(NAMED)
                 @testset "Every test file is in a tier" begin
                     # A file that `TEST_FILES` does not name runs in no
                     # tier, and nothing else would notice.
-                    @test isempty(unlisted_test_files())
+                    @test isempty(unlisted_test_files(TEST_FILES, @__DIR__))
                 end
-                run_suite(PLAN)
+                run_suite(PLAN, @__FILE__)
             end
         end
         PASSED[] = true
     finally
-        report_left_out(; files=left_out_files())
+        report_left_out(; files=left_out_files(TEST_FILES))
         println("\nAt most $NPROCESSES test process(es) at a time.")
         report_outcome("TreeWave", PASSED[], time() - START)
     end
 else
     using TreeWave
 
-    foreach(include, TEST_HELPERS)
-
-    const SELECTED = selected_test_files(NAMED)
+    const SELECTED = selected_test_files(TEST_FILES, NAMED)
     @info "Running $(length(SELECTED)) test file(s) in the $TIER tier on " *
           "$(Threads.nthreads()) thread(s)"
 
