@@ -81,9 +81,9 @@ jobs. While developing, run the test files of what you changed, by name,
 under the same budget and lock: `runtests.jl` runs the files it is given
 in its own process, whatever their tier; testsets marked for a later
 tier are still left out, and listed. Every test file runs on its own,
-after `test/helpers/` (`CODE.md`, "Tests"). `test/Project.toml` locates
-TreeWave (`..`), and TreeAMR and TreeMultiPatch (GitHub `main`), through
-`[sources]`:
+after the shared module `TreeTests` (`CODE.md`, "Tests").
+`test/Project.toml` locates TreeWave (`..`) and TreeMultiPatch (GitHub
+`main`) through `[sources]`, and takes TreeAMR from General:
 
 ```bash
 julia --project=test test/runtests.jl sinewave_tests blast_tests
@@ -92,10 +92,11 @@ julia --project=test test/runtests.jl sinewave_tests blast_tests
 **Before a merge, the gate**: the gate tier on a cluster, on the pull
 request's head commit, as `jobs/gate.toml` (a CPU node: bounds-checked
 at one thread, and on four threads, side by side) and
-`jobs/gate-gpu.toml` (the device tests on CUDA). `ci/gate.sh` snapshots
-the commit, submits both and reports; with `--post` it sets the commit
-status `gate`, which a session may do on the head commit of a pull
-request it opened and nowhere else. To cancel a gate job use
+`jobs/gate-gpu.toml` (the device tests on CUDA). `ci/gate.sh`, which
+runs TreeAMR's script from the TreeAMR of the instantiated test
+environment, snapshots the commit, submits both and reports; with
+`--post` it sets the commit status `gate`, which a session may do on the
+head commit of a pull request it opened and nowhere else. To cancel a gate job use
 `simlaunch cancel`, never `scancel`:
 
 ```bash
@@ -143,14 +144,11 @@ reuse it:
 julia --project=/tmp/twgpu -e 'using Pkg; Pkg.develop(path=".")
     Pkg.add(["Metal", "KernelAbstractions", "MultiFloats",
              "OrdinaryDiffEqLowOrderRK", "SciMLBase", "SpecialFunctions",
-             "Test"])
-    Pkg.add(url="https://github.com/eschnett/TreeAMR.jl", rev="main")'
+             "Test"])'
 TREEWAVE_TEST_BACKEND=metal julia --project=/tmp/twgpu test/runtests.jl device_tests
 julia --project=/tmp/twgpu bin/benchmark.jl --backend=metal --type=f32
 ```
 
-TreeAMR comes from GitHub `main` there for the same reason as in
-`test/Project.toml`: the shared test module is in no release yet.
 `TREEWAVE_TEST_BACKEND` unset runs `test/device_tests.jl` on the CPU
 backend, which is what CI does and is where the criterion-equivalence
 test lives. The viewers need CairoMakie too, so they want a second such
@@ -191,18 +189,17 @@ Each is the rule; the `CODE.md` section named after it has the reason.
   checkout.** A `~/src/jl/TreeAMR` working copy is *not* what is being
   tested. If a TreeAMR change is needed, say so — the route is a TreeAMR
   release, not an edit to that checkout and not a branch pin here ("File
-  layout"). The one exception is temporary: `test/Project.toml` takes
-  TreeAMR from GitHub `main`, since the shared test module is in no
-  release yet ("Tests"); it goes when a release has it. Note the remote
+  layout"). The test environment takes it from General too. Note the remote
   has no `master` branch — only `main` and `gh-pages`.
 - **There is exactly one TreeAMR version in the repository, and it is
   `[compat]` in `Project.toml`.** If you raise it, raise it there and
   nowhere else; grep for `TreeAMR` to confirm nothing else names a
   version ("File layout").
 - **Deleting a `[sources]` entry does not un-track the branch.** Run
-  `Pkg.free("TreeAMR")` in the root *and* in `bin/`. A freed entry says
-  `registries = "General"` and carries no `repo-rev`; check for that
-  rather than for the absence of an error ("File layout").
+  `Pkg.free("TreeAMR")` in every environment that had one (the root,
+  `bin/`, and `test/`). A freed entry says `registries = "General"` and
+  carries no `repo-rev`; check for that rather than for the absence of
+  an error ("File layout").
 - **The floor is Julia 1.13, and CI tests nothing else.** Do not add
   version checks or workarounds for older Julias ("File layout").
 - **A pull request's CI runs only the quick tier, on Linux**; macOS,
@@ -366,9 +363,7 @@ Match TreeAMR's style, since the two are read together:
   it is TreeAMR's M20 step 6, after which the entries give way to the
   `[compat]` bound; a release of TreeWave waits for that, since General
   refuses a package whose dependency it does not have. TreeAMR comes from
-  General, bounded by `[compat]` alone, except in `test/Project.toml`,
-  which takes it from GitHub `main` until a release ships the shared
-  test module ("Commands").
+  General, bounded by `[compat]` alone ("Commands").
 - `main` is committed and published: `origin` is
   `git@github.com:eschnett/TreeWave.jl.git`, and `main` tracks it. Work on a
   branch; do not push, open a pull request, or merge to `main` without being

@@ -9,15 +9,13 @@ TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
 TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 TreeWave = "6acacbb1-3a21-4f63-beb8-8f5fda648e50"
 
-# TreeAMR from GitHub `main` is temporary: the shared test module,
-# `test/shared/TreeTests.jl`, that `runtests.jl` includes from the TreeAMR
-# it tests against, is in no registered release yet (0.3.3 does not have
-# it). The entry goes when a release has it, and `[compat]` in the root
-# `Project.toml` is raised to that release. `TreeWave` is located here so
-# that `julia --project=test test/runtests.jl <file>` runs a test file on
-# its own, as every process of the suite does.
+# TreeAMR comes from General, bounded by the root `Project.toml`'s
+# `[compat]`; the shared test module that `runtests.jl` includes from it,
+# `test/shared/TreeTests.jl`, is in every release from 0.3.4 on.
+# `TreeWave` is located here so that `julia --project=test
+# test/runtests.jl <file>` runs a test file on its own, as every process
+# of the suite does.
 [sources]
-TreeAMR = {url = "https://github.com/eschnett/TreeAMR.jl", rev = "main"}
 TreeMultiPatch = {url = "https://github.com/eschnett/TreeMultiPatch.jl", rev = "main"}
 TreeWave = {path = ".."}
 
