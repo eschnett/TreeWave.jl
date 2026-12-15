@@ -611,7 +611,17 @@ stored state unified](#every-stored-state-unified)). It was `"0.3.3"`
 until 2026-12-04, when TreeAMR 0.3.4 shipped the shared test module the
 suite includes, and the test environment's `[sources]` entry for
 TreeAMR's GitHub `main`, there since the tiers ([Test tiers and
-budgets](#test-tiers-and-budgets)), went with it.
+budgets](#test-tiers-and-budgets)), went with it. It was `"0.3.4"`
+until 2026-12-15, when TreeAMR 0.4.0 moved to KernelAbstractions 0.10,
+whose CPU backend (PoCL) compiles a kernel as device code; the
+KernelAbstractions bound rose from `"0.9.42"` to `"0.10"` with it.
+TreeAMR's API did not change, and a gate run against its branch failed
+only where the annulus's Bessel mode, a call into libm's `jn` and `yn`,
+was a `fill_by_coordinates!` callback; it moved to a host fill,
+`fill_on_host!` ([CODE.md](CODE.md#callbacks-become-kernel-arguments)).
+TreeMultiPatch, which bounded TreeAMR at `"0.3.3"`, raised its bound to
+`"0.4"` in step, and until both are registered the two come from their
+branches through `[sources]`.
 
 ### From two branch pins to one bound
 

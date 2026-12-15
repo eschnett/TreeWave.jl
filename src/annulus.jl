@@ -68,11 +68,13 @@ end
 
 The rotating mode `u = R(kr) cos(mθ - kt)`, `v = k R(kr) sin(mθ - kt)`, as
 a callback `(ξ, p, var) -> value` of the logical position `ξ` of patch
-`p`: wrap it in `WithPatch` for `fill_by_coordinates!`, as
+`p`: wrap it in `WithPatch` for [`fill_on_host!`](@ref), as
 [`annulus_exact`](@ref) does. The physical point is the layout's map of
 `ξ`, so the mode does not know how the patches are numbered. `R` is
-scaled to `R(kr0) = 1`. It evaluates the Bessel functions in `Float64`,
-so it runs on the CPU only.
+scaled to `R(kr0) = 1`. It evaluates the Bessel functions in `Float64`
+through SpecialFunctions, which calls libm's `jn` and `yn`: that is not
+device code on any backend, the CPU's included from TreeAMR 0.4, so the
+mode fills on the host and never in a kernel.
 """
 struct AnnulusMode{L}
     layout::L
@@ -100,7 +102,8 @@ end
 
 The rotating Neumann mode of angular number `m` and wavenumber `k` (see
 [`annulus_wavenumber`](@ref)) at time `t` on `layout`, as a `WithPatch`
-callback for `fill_by_coordinates!`.
+callback for [`fill_on_host!`](@ref); it is not device code (see
+[`AnnulusMode`](@ref)).
 """
 function annulus_exact(layout::PolarAnnulus, m::Integer, k::Real, t::Real)
     k = Float64(k)
@@ -157,7 +160,7 @@ function annulus_errors(::Type{T}=Float64; N, roots=(2, 1), r0=1, r1=2, m::Integ
     problem = PatchWaveProblem(fs, GhostSchedule(fs, ops), layout; dissipation=0)
     k = annulus_wavenumber(m, n, r0, r1)
 
-    fill_by_coordinates!(annulus_exact(layout, m, k, 0), fs)
+    fill_on_host!(annulus_exact(layout, m, k, 0), fs)
     u0 = initial_state(fs, problem.schedule)
 
     t_end = tend === nothing ? T(π / 2 * max(m, 1) / k) : T(tend)
@@ -167,7 +170,7 @@ function annulus_errors(::Type{T}=Float64; N, roots=(2, 1), r0=1, r1=2, m::Integ
     sol = solve(prob, alg; dt=dt, adaptive=false, save_everystep=false)
 
     exact = FieldSet(forest, 2; G=G, centering=vertexcentered(2), parity=ANNULUS_PARITY)
-    fill_by_coordinates!(annulus_exact(layout, m, k, t_end), exact)
+    fill_on_host!(annulus_exact(layout, m, k, t_end), exact)
     uexact = statevector(exact)
     gather!(uexact, exact)
     err = sol.u[end] .- uexact

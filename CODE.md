@@ -689,7 +689,11 @@ carries flux through every glued face; a quarter turn, `(π/2)m/k`, which
 `annulus_errors` runs by default, moves every point of it across one. The
 mode is TreeWaveOLDG's, with its physical point taken from the layout's
 map rather than from the patch number, and it evaluates the Bessel
-functions in `Float64`, on the CPU.
+functions in `Float64`, on the host: SpecialFunctions takes them from
+libm's `jn` and `yn`, which no kernel can call, so `annulus_errors`
+fills the mode through `fill_on_host!` rather than
+`fill_by_coordinates!` ([What stays on the
+host](#what-stays-on-the-host-and-why-that-is-not-a-gap)).
 
 `annulus_errors` returns the `√g`-weighted L2 error of `u` and `v` and the
 L∞ error, against the radial spacing in physical units. The `√g`
@@ -1417,6 +1421,18 @@ This is the same purity requirement the concurrent callbacks of
 that was merely *racy* on threads does not compile at all for a device,
 which is the better failure.
 
+From TreeAMR 0.4 this holds on the CPU as well. KernelAbstractions 0.10's
+CPU backend is PoCL, which compiles a kernel as device code, so a callback
+that only ever ran on the CPU is now held to the same rules, and the
+gate, which runs on the CPU, is where a breach shows. One did: the
+annulus's Bessel mode, whose `besselj` and `bessely` are calls into
+libm, which device code cannot make. It fills on the host instead (next
+section). Everything else here already ran on Metal and CUDA and needed
+nothing. A value a kernel computes with `sin` or `exp` comes from the
+device's math library, which on the CPU may round differently from
+Julia's; no assertion here compares a kernel's transcendental against
+the host's bit for bit.
+
 ### The criterion has two forms, and keeps both
 
 [`refine_flags`](src/refinement.jl) dispatches on `get_backend(fs)`: the
@@ -1468,6 +1484,16 @@ than the host loop.
   four million Bessel evaluations once per run against an evolution of
   thousands of steps, and it is the most favourable shape a *threaded*
   loop can have — which is where it already is.
+- **The annulus's Bessel mode.** `besselj` and `bessely` of integer
+  order are libm's `jn` and `yn`, a C library that device code cannot
+  call, on the CPU backend as on a GPU. `fill_on_host!` evaluates the
+  mode in a host loop over own points at `coordinates`, which TreeAMR
+  forms bit for bit as its kernel does, and copies the working array down
+  and back up on a device. It runs twice per `annulus_errors`, the
+  initial data and the exact solution, against an evolution of hundreds
+  of steps. A device-ready `J_m` and `Y_m` (series, recurrence and
+  asymptotics by range, in the field set's type) would move it into a
+  kernel, and is not worth having for a test's exact solution.
 - **The viewer.** CairoMakie is host code and reads single points.
   `hostcopy` brings a field set down in one call at the top of each
   `snapshot`, and no line of figure code below it knows the difference. It
@@ -1729,7 +1755,7 @@ an intermediate solution.
 |---|---|
 | `src/TreeWave.jl` | module shell: `using`s, exports, includes |
 | `src/precision.jl` | the `Base` operations a software float type does not provide, bridged — see Precision |
-| `src/device.jl` | placing an application's own arrays on a backend, and bringing a field set back to the host — see Running on a device |
+| `src/device.jl` | placing an application's own arrays on a backend, bringing a field set back to the host, and filling one from a callback that is not device code (`fill_on_host!`) — see Running on a device |
 | `src/evolution.jl` | the RHS kernel, `WaveProblem`, `wave_rhs!`, `initial_state`, `convergence_rate` |
 | `src/refinement.jl` | the per-cell refinement indicator and its reduction to block marks |
 | `src/sinewave.jl` | the standing mode and its convergence driver |
@@ -1809,18 +1835,22 @@ Julia 1.13 is the floor, and the only version CI tests. Who raised it to
 1.13, when and why, and what it was before, is in
 [HISTORY.md](HISTORY.md#the-julia-floor).
 
-TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.3.4"` — the
-`0.3` series from 0.3.4 on, not a pin to one release. 0.3 is the release
-of closed blocks, whose layout every vertex-centred driver here follows;
-0.3.3 the one with `isunified` and an `adapt_to_initial_data!` that
-leaves its state unified (The right-hand-side contract); and 0.3.4 the
-first that ships the shared test module the suite includes from it
-([Tests](#tests)). A resolve takes the newest registered `0.3.x`, and
-the bound is raised only when this package or its suite comes to need
-something a newer one added, or when TreeAMR breaks its API in a new
-minor series. Its earlier values are in
+TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.4"` — the `0.4`
+series, not a pin to one release — with `KernelAbstractions = "0.10"`
+beside it. 0.4 is the release that moves to KernelAbstractions 0.10,
+whose CPU backend compiles every kernel as device code ([Callbacks become
+kernel arguments](#callbacks-become-kernel-arguments)); its API is
+0.3's, which brought closed blocks, `isunified` and the shared test
+module the suite includes ([Tests](#tests)). A resolve takes the newest
+registered `0.4.x`, and the bound is raised only when this package or
+its suite comes to need something a newer one added, or when TreeAMR
+breaks its API in a new minor series. Its earlier values are in
 [HISTORY.md](HISTORY.md#the-treeamr-bound). The test environment takes
-TreeAMR from General too, under the same bound.
+TreeAMR from General too, under the same bound. **(open)** Until 0.4.0
+is registered, both environments take TreeAMR from its pull request's
+branch through `[sources]`, and TreeMultiPatch from the branch that
+raises its own bound to `0.4`; both entries go when the two are
+registered and merged.
 
 That is still a moving target, and deliberately so; what changed is the
 size of the step. Development against a branch meant the mesh could move

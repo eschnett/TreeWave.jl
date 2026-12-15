@@ -49,7 +49,7 @@ using TreeMultiPatch: PolarAnnulus, SevenPatchBall, layout_forest, layout_patche
 using Random: Xoshiro
 
 # Devices
-export hostcopy
+export hostcopy, fill_on_host!
 
 # Evolution system
 export WaveProblem, wave_rhs!, initial_state, convergence_rate
