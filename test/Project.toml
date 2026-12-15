@@ -9,17 +9,14 @@ TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
 TreeMultiPatch = "7cd1219e-1b18-4d4d-a931-ceef91256e6d"
 TreeWave = "6acacbb1-3a21-4f63-beb8-8f5fda648e50"
 
-# TreeAMR comes from General, bounded by the root `Project.toml`'s
-# `[compat]`; the shared test module that `runtests.jl` includes from it,
-# `test/shared/TreeTests.jl`, is in every release from 0.3.4 on. Until
-# TreeAMR 0.4.0 is registered, it and TreeMultiPatch come from the same
-# branches as in the root `Project.toml`.
+# TreeAMR and TreeMultiPatch come from General, bounded by the root
+# `Project.toml`'s `[compat]`; the shared test module that `runtests.jl`
+# includes from TreeAMR, `test/shared/TreeTests.jl`, is in every release
+# from 0.3.4 on.
 # `TreeWave` is located here so that `julia --project=test
 # test/runtests.jl <file>` runs a test file on its own, as every process
 # of the suite does.
 [sources]
-TreeAMR = {url = "https://github.com/eschnett/TreeAMR.jl", rev = "eschnett-claude/amdgpu-kernel-abstractions-conflict-e9f786"}
-TreeMultiPatch = {url = "https://github.com/eschnett/TreeMultiPatch.jl", rev = "eschnett-claude/treeamr-0.4"}
 TreeWave = {path = ".."}
 
 [compat]

@@ -626,8 +626,11 @@ only where the annulus's Bessel mode, a call into libm's `jn` and `yn`,
 was a `fill_by_coordinates!` callback; it moved to a host fill,
 `fill_on_host!` ([CODE.md](CODE.md#callbacks-become-kernel-arguments)).
 TreeMultiPatch, which bounded TreeAMR at `"0.3.3"`, raised its bound to
-`"0.4"` in step, and until both are registered the two come from their
-branches through `[sources]`.
+`"0.4"` in step, in its 0.1.5. The two came from their branches through
+`[sources]` until both were registered; then both entries went, and
+TreeMultiPatch, which had come from its GitHub `main` through
+`[sources]` since 2026-11-25 although General had it from 0.1.1, took
+an ordinary `[compat]` bound, `"0.1.5"`, like TreeAMR's.
 
 ### From two branch pins to one bound
 

@@ -1846,11 +1846,9 @@ registered `0.4.x`, and the bound is raised only when this package or
 its suite comes to need something a newer one added, or when TreeAMR
 breaks its API in a new minor series. Its earlier values are in
 [HISTORY.md](HISTORY.md#the-treeamr-bound). The test environment takes
-TreeAMR from General too, under the same bound. **(open)** Until 0.4.0
-is registered, both environments take TreeAMR from its pull request's
-branch through `[sources]`, and TreeMultiPatch from the branch that
-raises its own bound to `0.4`; both entries go when the two are
-registered and merged.
+TreeAMR from General too, under the same bound. TreeMultiPatch comes
+from General the same way, `TreeMultiPatch = "0.1.5"`, its first release
+on TreeAMR 0.4.
 
 That is still a moving target, and deliberately so; what changed is the
 size of the step. Development against a branch meant the mesh could move

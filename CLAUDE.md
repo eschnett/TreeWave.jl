@@ -82,10 +82,8 @@ under the same budget and lock: `runtests.jl` runs the files it is given
 in its own process, whatever their tier; testsets marked for a later
 tier are still left out, and listed. Every test file runs on its own,
 after the shared module `TreeTests` (`CODE.md`, "Tests").
-`test/Project.toml` locates TreeWave (`..`) and TreeMultiPatch (GitHub)
-through `[sources]`, and takes TreeAMR from General once 0.4.0 is
-registered (until then from its pull request's branch, `CODE.md`, "File
-layout"):
+`test/Project.toml` locates TreeWave (`..`) through `[sources]`, and
+takes TreeAMR and TreeMultiPatch from General:
 
 ```bash
 julia --project=test test/runtests.jl sinewave_tests blast_tests
@@ -364,16 +362,10 @@ Match TreeAMR's style, since the two are read together:
   script too: nothing in the suite or CI compares them ("Driving a run
   from a script").
 - `bin/output/` is gitignored; the viewer writes PNGs there.
-- **TreeMultiPatch is not registered yet**: `Project.toml` and
-  `test/Project.toml` take it from GitHub through `[sources]` (its
-  `main`, or while TreeAMR 0.4.0 is unregistered the branch that raises
-  its bound),
-  and `bin/` inherits that through its path to the package. Registering
-  it is TreeAMR's M20 step 6, after which the entries give way to the
-  `[compat]` bound; a release of TreeWave waits for that, since General
-  refuses a package whose dependency it does not have. TreeAMR comes from
-  General, bounded by `[compat]` alone, once 0.4.0 is registered
-  ("Commands").
+- **TreeAMR and TreeMultiPatch both come from General**, bounded by
+  `[compat]` alone; `bin/` inherits both bounds through its path to the
+  package ("File layout"). A change that needs an unreleased version of
+  either waits for its release rather than a branch pin.
 - `main` is committed and published: `origin` is
   `git@github.com:eschnett/TreeWave.jl.git`, and `main` tracks it. Work on a
   branch; do not push, open a pull request, or merge to `main` without being
