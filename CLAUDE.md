@@ -177,7 +177,7 @@ same depot at once.
 
 The local run takes about 2 minutes on the laptop and its Metal half
 1.5 more. On Symmetry, bounds-checked, the quick tier takes 195 s in
-three processes and the gate 317 s, held up by `ball_refined_tests.jl`
+three processes and the gate 289 s, held up by `ball_refined_tests.jl`
 alone (`CODE.md`, "Tests", has every run). The thread-independence test
 is about 75 s of that: it runs `test/thread_workload.jl` in a
 subprocess, which pays Julia's startup and `OrdinaryDiffEq`'s load time

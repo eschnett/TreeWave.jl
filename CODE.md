@@ -2041,21 +2041,24 @@ Metal in `Float32`, and the gate on CUDA in both types (below); see
 
 ### Measured times
 
-Measured on Symmetry with Julia 1.13.4, each run sized by its budget
-alone: the CPU runs on EPYC 7543 nodes (jobs 623906 and 623959), the
-device tests on one H200 (job 623907), 2026-12-02.
+Measured on Symmetry, each run sized by its budget alone: the quick
+rows with Julia 1.13.4 on EPYC 7543 nodes (jobs 623906 and 623959),
+2026-12-02; the gate rows with Julia 1.13.5 against TreeAMR 0.4.0 and
+KernelAbstractions 0.10.9, whose CPU backend is PoCL, on an EPYC node
+(job 640288) and one H200 with CUDA 6.6.0 (job 640289), 2026-12-15.
 
 | run | layout | wall |
 |---|---|---|
 | quick, `--check-bounds=yes`, `--plain` (CI's first job) | 3 groups (budget 3) | 121 s |
 | quick, `--check-bounds=yes`, `--subprocesses` (CI's second job) | the threading test and its subprocess at 3 threads | 77 s |
 | quick, `--check-bounds=yes`, both halves (the local run's layout) | 3 groups, then the threading test | 195 s |
-| gate, `--check-bounds=yes`, one thread | 14 processes, the threading test beside them (budget 20) | 317 s |
-| gate, four threads | 14 processes, the same beside them (budget 60) | 111 s |
-| gate, `device_tests.jl` on CUDA, `Float64` and `Float32` | one process of two threads | 204 s |
+| gate, `--check-bounds=yes`, one thread | 14 processes, the threading test beside them (budget 20) | 289 s |
+| gate, four threads | 14 processes, the same beside them (budget 60) | 129 s |
+| gate, `device_tests.jl` on CUDA, `Float64` and `Float32` | one process of two threads | 175 s |
 
-The gate's time is `ball_refined_tests.jl`'s, 312 s alone in its process
-under bounds checks against 106 s at four threads without them: a run is
+The gate's time is `ball_refined_tests.jl`'s, 282 s alone in its process
+under bounds checks (312 s against 106 s at four threads without them
+on 2026-12-02, before TreeAMR 0.4): a run is
 no faster than its heaviest file, and the two refined reduced balls are
 3D evolutions of three levels whose kernels bounds checks slow by about
 three, where the rest of the suite is bound by compilation. The next

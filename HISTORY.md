@@ -557,6 +557,12 @@ shared default; `test/helpers/` went; and `ci/gate.sh` became the two
 lines of TreeAMR's TESTING.md that run TreeAMR's script from the test
 environment's TreeAMR.
 
+The gate's first measurements, on 2026-12-02 with TreeAMR 0.3 (jobs
+623906 and 623907), were 317 s bounds-checked at one thread, 111 s on
+four threads and 204 s for `device_tests.jl` on CUDA. On 2026-12-15,
+against TreeAMR 0.4.0 and KernelAbstractions 0.10's PoCL backend, they
+were 289, 129 and 175 s.
+
 ## Measured results
 
 ### The blast wave's L2 rate
