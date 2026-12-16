@@ -82,8 +82,8 @@ under the same budget and lock: `runtests.jl` runs the files it is given
 in its own process, whatever their tier; testsets marked for a later
 tier are still left out, and listed. Every test file runs on its own,
 after the shared module `TreeTests` (`CODE.md`, "Tests").
-`test/Project.toml` locates TreeWave (`..`) and TreeMultiPatch (GitHub
-`main`) through `[sources]`, and takes TreeAMR from General:
+`test/Project.toml` locates TreeWave (`..`) through `[sources]`, and
+takes TreeAMR and TreeMultiPatch from General:
 
 ```bash
 julia --project=test test/runtests.jl sinewave_tests blast_tests
@@ -175,7 +175,7 @@ same depot at once.
 
 The local run takes about 2 minutes on the laptop and its Metal half
 1.5 more. On Symmetry, bounds-checked, the quick tier takes 195 s in
-three processes and the gate 317 s, held up by `ball_refined_tests.jl`
+three processes and the gate 289 s, held up by `ball_refined_tests.jl`
 alone (`CODE.md`, "Tests", has every run). The thread-independence test
 is about 75 s of that: it runs `test/thread_workload.jl` in a
 subprocess, which pays Julia's startup and `OrdinaryDiffEq`'s load time
@@ -291,6 +291,11 @@ Each is the rule; the `CODE.md` section named after it has the reason.
   initial-data closure. `field_scales` is evaluated at `refine_flags`'
   own call site, outside the flagging pass; keep it that way ("The
   callbacks are called concurrently, so they must be pure").
+- **A kernel callback is device code on the CPU too** (TreeAMR 0.4,
+  KernelAbstractions 0.10's PoCL backend): no call into a C library, no
+  reduction over a range, no allocation. What cannot be device code, the
+  annulus's `besselj`/`bessely`, fills through `fill_on_host!`, never
+  `fill_by_coordinates!` ("Callbacks become kernel arguments").
 - **A callback must capture no `Type` and no host array.** Write
   `zero(x[1])`, not `zero(T)`; upload a captured `Vector` (`to_backend`)
   or make it a tuple; accumulate in a loop rather than through a
@@ -357,13 +362,10 @@ Match TreeAMR's style, since the two are read together:
   script too: nothing in the suite or CI compares them ("Driving a run
   from a script").
 - `bin/output/` is gitignored; the viewer writes PNGs there.
-- **TreeMultiPatch is not registered yet**: `Project.toml` and
-  `test/Project.toml` take it from its GitHub `main` through `[sources]`,
-  and `bin/` inherits that through its path to the package. Registering
-  it is TreeAMR's M20 step 6, after which the entries give way to the
-  `[compat]` bound; a release of TreeWave waits for that, since General
-  refuses a package whose dependency it does not have. TreeAMR comes from
-  General, bounded by `[compat]` alone ("Commands").
+- **TreeAMR and TreeMultiPatch both come from General**, bounded by
+  `[compat]` alone; `bin/` inherits both bounds through its path to the
+  package ("File layout"). A change that needs an unreleased version of
+  either waits for its release rather than a branch pin.
 - `main` is committed and published: `origin` is
   `git@github.com:eschnett/TreeWave.jl.git`, and `main` tracks it. Work on a
   branch; do not push, open a pull request, or merge to `main` without being

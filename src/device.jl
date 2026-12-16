@@ -65,3 +65,49 @@ function hostcopy(fs::FieldSet{T}) where {T}
     copyto!(host.work, fs.work)
     return host
 end
+
+"""
+    fill_on_host!(f, fs::FieldSet)
+    fill_on_host!(WithPatch(f), fs::FieldSet)
+
+[`fill_by_coordinates!`](@ref) for a callback that cannot be device
+code: every **own** point of every block from `f(x, v)`, or with the
+patch `f(ξ, p, v)`, evaluated in a host loop rather than in a kernel.
+The ghosts are left as they were, as `fill_by_coordinates!` leaves them.
+
+From TreeAMR 0.4 the CPU backend compiles a kernel as device code too
+(KernelAbstractions 0.10, PoCL), so a callback that calls into a C
+library — the Bessel functions of [`annulus_exact`](@ref), which
+SpecialFunctions takes from libm's `jn` and `yn` — has no backend it can
+run on as a `fill_by_coordinates!` callback. Here it runs as plain Julia.
+The positions are [`coordinates`](@ref), which TreeAMR forms bit for bit
+as its kernel does, so the two fill the same numbers for a callback both
+can run. On a device the working array comes down once, is filled, and
+goes back up. See "What stays on the host, and why that is not a gap" in
+`CODE.md`.
+"""
+function fill_on_host!(f, fs::FieldSet)
+    return host_fill!(fs) do host, b, i, v
+        f(coordinates(host, b, i), v)
+    end
+end
+
+function fill_on_host!(w::WithPatch, fs::FieldSet)
+    return host_fill!(fs) do host, b, i, v
+        w.f(coordinates(host, b, i), patch(host.forest, blockkey(host, b)), v)
+    end
+end
+
+# Every own point and variable of every block, from `value(host, b, i, v)`
+# with `i` the stored index; one block's writes go to that block's slice
+# alone.
+function host_fill!(value, fs::FieldSet{T,D}) where {T,D}
+    host = hostcopy(fs)
+    own = ntuple(d -> fs.forest.N + staggers(fs)[d], Val(D))
+    for b in 1:nblocks(host), I in CartesianIndices(own), v in 1:(host.nvars)
+        i = Tuple(I) .+ host.G
+        host.work[i..., v, b] = value(host, b, i, v)
+    end
+    host === fs || copyto!(fs.work, host.work)
+    return fs
+end

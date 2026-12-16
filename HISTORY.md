@@ -557,6 +557,12 @@ shared default; `test/helpers/` went; and `ci/gate.sh` became the two
 lines of TreeAMR's TESTING.md that run TreeAMR's script from the test
 environment's TreeAMR.
 
+The gate's first measurements, on 2026-12-02 with TreeAMR 0.3 (jobs
+623906 and 623907), were 317 s bounds-checked at one thread, 111 s on
+four threads and 204 s for `device_tests.jl` on CUDA. On 2026-12-15,
+against TreeAMR 0.4.0 and KernelAbstractions 0.10's PoCL backend, they
+were 289, 129 and 175 s.
+
 ## Measured results
 
 ### The blast wave's L2 rate
@@ -611,7 +617,20 @@ stored state unified](#every-stored-state-unified)). It was `"0.3.3"`
 until 2026-12-04, when TreeAMR 0.3.4 shipped the shared test module the
 suite includes, and the test environment's `[sources]` entry for
 TreeAMR's GitHub `main`, there since the tiers ([Test tiers and
-budgets](#test-tiers-and-budgets)), went with it.
+budgets](#test-tiers-and-budgets)), went with it. It was `"0.3.4"`
+until 2026-12-15, when TreeAMR 0.4.0 moved to KernelAbstractions 0.10,
+whose CPU backend (PoCL) compiles a kernel as device code; the
+KernelAbstractions bound rose from `"0.9.42"` to `"0.10"` with it.
+TreeAMR's API did not change, and a gate run against its branch failed
+only where the annulus's Bessel mode, a call into libm's `jn` and `yn`,
+was a `fill_by_coordinates!` callback; it moved to a host fill,
+`fill_on_host!` ([CODE.md](CODE.md#callbacks-become-kernel-arguments)).
+TreeMultiPatch, which bounded TreeAMR at `"0.3.3"`, raised its bound to
+`"0.4"` in step, in its 0.1.5. The two came from their branches through
+`[sources]` until both were registered; then both entries went, and
+TreeMultiPatch, which had come from its GitHub `main` through
+`[sources]` since 2026-11-25 although General had it from 0.1.1, took
+an ordinary `[compat]` bound, `"0.1.5"`, like TreeAMR's.
 
 ### From two branch pins to one bound
 

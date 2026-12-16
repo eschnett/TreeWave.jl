@@ -97,7 +97,7 @@ end
     p = PatchWaveProblem(fs, GhostSchedule(fs, Operators(prolongation=4, restriction=4)),
                          layout; dissipation=0)
     k = annulus_wavenumber(1, 1, 1.0, 2.0)
-    fill_by_coordinates!(annulus_exact(layout, 1, k, 0), fs)
+    fill_on_host!(annulus_exact(layout, 1, k, 0), fs)
     u0 = initial_state(fs, p.schedule)
     us = rk4_states(wave_rhs!, u0, p, 0.25, 8)
     @test all(u -> isunified(u, fs, p.schedule), us)
