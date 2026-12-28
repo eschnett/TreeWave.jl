@@ -1986,7 +1986,7 @@ fifteen): the plain files in three processes, and the threading test.
 `check_bounds: yes` is stated rather than left to the action's default
 because the RHS kernel is `@inbounds` ([What bounds checking
 costs](#what-bounds-checking-costs)). The **scheduled** run is the gate
-tier, daily when `main` got a commit in the last day and every Monday
+tier, daily when `main` changed since the last one and every Monday
 regardless, at TreeWave's staggered minute: on Linux at one thread and
 at four with bounds checks, on macOS, and once more on Linux for
 coverage, without forced bounds checks (`--code-coverage` with
