@@ -1793,7 +1793,7 @@ an intermediate solution.
 | `bin/benchmark.jl` | the benchmark's CLI — the one script in `bin/` that uses the *package* environment, since it needs no CairoMakie |
 | `bin/benchmark.sbatch` | the thread and page-placement sweep; a SLURM job and an ordinary shell script at once |
 | `bin/backend.jl` | `--backend=`, shared by all three scripts: loads a device package on demand and runs the work in the world that load created |
-| `.github/workflows/CI.yml` | the quick tier on a pull request and on `main`, in two jobs; on a schedule the gate tier on Linux, macOS and for coverage, and a job that renders the figures on both layouts — see Tests |
+| `.github/workflows/CI.yml` | the quick tier on a pull request and on `main`, in two jobs; on a schedule the gate tier, once more for coverage, and a job that renders the figures on both layouts — see Tests |
 
 `bin/visualize.jl` draws four panels per 1D case — the solution, the
 pointwise error in `u`, the indicator τ, and the volume-weighted L2/L∞
@@ -1988,8 +1988,7 @@ because the RHS kernel is `@inbounds` ([What bounds checking
 costs](#what-bounds-checking-costs)). The **scheduled** run is the gate
 tier, daily when `main` changed since the last one and every Monday
 regardless, at TreeWave's staggered minute: on Linux at one thread and
-at four with bounds checks, on macOS, and once more on Linux for
-coverage, without forced bounds checks (`--code-coverage` with
+at four with bounds checks, and once more for coverage, without forced bounds checks (`--code-coverage` with
 `--check-bounds=yes` miscompiles on GitHub's AVX-512 runners under Julia
 1.13); and the viewer job, which renders all three figures — plus the
 pulse at `Float32`, whose conversions the default render does not
@@ -2002,9 +2001,8 @@ that let the viewer keep building against an older TreeAMR than the
 tests, until it failed on an API the tests were already using. Markdown
 and `docs/` changes run no CI, and tags are not tested.
 
-**CI builds precompiled code for one fixed CPU per OS**:
-`JULIA_CPU_TARGET=x86-64-v3` on Linux (AVX2 and FMA, which every runner
-has) and `apple-m1` on macOS (the oldest Apple Silicon).
+**CI builds precompiled code for one fixed CPU**:
+`JULIA_CPU_TARGET=x86-64-v3` (AVX2 and FMA, which every runner has).
 GitHub's `ubuntu-latest` runners do not all have the same CPU, the cache
 key does not name one, and code built for `native` is refused by a runner
 with a different CPU. Julia then rebuilds everything, which for the
@@ -2018,11 +2016,7 @@ rebuilt anyway can be matched with the machine that saved it. The target
 is part of the cache key (`cache-name`): Julia does not refuse a cached
 file built for a different target as long as the CPU can run it, so
 without the key a change of target would go on restoring the old files.
-macOS needs the fixed target as much: GitHub documents its arm64 runners
-as all M1, but runs some of them on an M2 Pro, which is the likely
-reason a `native` cache was once refused there. The cache now holds
-across CPU models on both, Intel and AMD on Linux, M1 and M2 Pro on
-macOS.
+The cache now holds across CPU models, Intel and AMD.
 The measurements are in
 [HISTORY.md](HISTORY.md#precompiled-code-and-mixed-runners).
 

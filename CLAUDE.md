@@ -108,7 +108,7 @@ ci/gate.sh collect --site symmetry --post
 ```
 
 GitHub runs the quick tier on a pull request and on `main`, and the gate
-tier, macOS, coverage and the viewer on a schedule (`CODE.md`, "Tests").
+tier, coverage and the viewer on a schedule (`CODE.md`, "Tests").
 TreeWave has no test that only the full tier holds.
 
 A tier by name, and a larger budget where the machine is not the
@@ -202,11 +202,11 @@ Each is the rule; the `CODE.md` section named after it has the reason.
   an error ("File layout").
 - **The floor is Julia 1.13, and CI tests nothing else.** Do not add
   version checks or workarounds for older Julias ("File layout").
-- **A pull request's CI runs only the quick tier, on Linux**; macOS,
-  coverage, the gate tier and the viewer run on the schedule, and
+- **A pull request's CI runs only the quick tier, on Linux**; coverage,
+  the gate tier and the viewer run on the schedule, on Linux too, and
   Markdown-only changes run nothing. So run the local run before opening
-  a pull request, and the gate before a merge: those are the macOS and
-  the gate-tier runs the pull request does not get ("Tests").
+  a pull request, and the gate before a merge: those are the only macOS
+  run there is and the gate-tier run the pull request does not get ("Tests").
 - **A test file runs on its own.** A definition that a second test file
   needs goes in `test/helpers/`, never in a test file; a new file goes
   into `TEST_FILES` in `test/test_groups.jl`, or no run includes it
