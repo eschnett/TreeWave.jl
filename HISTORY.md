@@ -41,6 +41,7 @@ layouts — and, as its other half, conservation at coarse-fine faces
   - [M3 Pro timings before M8](#m3-pro-timings-before-m8)
 - [Driving a run from a script](#driving-a-run-from-a-script)
   - [The viewers stopped watching through `observer`](#the-viewers-stopped-watching-through-observer)
+- [In a web browser](#in-a-web-browser)
 - [Tests](#tests)
   - [Test tiers and budgets](#test-tiers-and-budgets)
 - [Measured results](#measured-results)
@@ -496,6 +497,33 @@ nowhere else; the other four are identical byte for byte. Two flags went:
 `--dim=`, which accepted only 1, and the 2D viewer's `--n=`, which the
 blast wave's exact solution rejects for anything but 1.
 
+## In a web browser
+
+The browser demo in `demo/wasm/` was made on 2027-01-01, out of
+[TreeAMR.jl#86](https://github.com/eschnett/TreeAMR.jl/issues/86), which asked
+whether TreeAMR could run as WebAssembly without PoCL. Erik asked for a proof of
+concept with TreeAMR and TreeWave that draws the solution while it runs, and
+chose this repository for it rather than TreeAMR, which does not depend on this
+package.
+
+- *Whisk, not WasmTarget.* WasmTarget refuses a program with calls it cannot
+  resolve, and TreeAMR has such calls on purpose; Whisk compiles what a warm-up
+  run reached. It builds on Linux x86-64 only, so the module was built on
+  Symmetry and run in Chrome 159 on macOS.
+- *A missing method stopped the first version* after 23 to 77 random pulses, in
+  each of three browsers: on a mesh where every block was marked,
+  `refine_flags` returned a vector of another element type than the warm-up had
+  seen. With one element type and random pulses in the warm-up, 261 pulses in
+  three browsers ran without a failure.
+
+- *TreeAMR's internals.* The first version replaced two internal functions
+  of TreeAMR 0.4.5, `launch_transfer!` and `check_fold`, which made calls
+  that only a compiler can resolve at run time. TreeAMR 0.4.6, released the
+  same day, has them fixed (eschnett/TreeAMR.jl#114), and the demo moved to
+  it before it was merged.
+- *Appearance.* It was drawn in a diverging map of its own at first; Erik
+  asked for a light mode and for plasma.
+
 ## Tests
 
 ### Test tiers and budgets
@@ -630,7 +658,9 @@ TreeMultiPatch, which bounded TreeAMR at `"0.3.3"`, raised its bound to
 `[sources]` until both were registered; then both entries went, and
 TreeMultiPatch, which had come from its GitHub `main` through
 `[sources]` since 2026-11-25 although General had it from 0.1.1, took
-an ordinary `[compat]` bound, `"0.1.5"`, like TreeAMR's.
+an ordinary `[compat]` bound, `"0.1.5"`, like TreeAMR's. TreeAMR's was `"0.4"`
+until 2027-01-01, when the browser demo ([In a web
+browser](#in-a-web-browser)) came to need 0.4.6.
 
 ### From two branch pins to one bound
 

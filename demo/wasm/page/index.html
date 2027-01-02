@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Waves on an adaptive mesh</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#faf7f1,#151413);--panel:light-dark(#fff,#1f1d1b);--ink:light-dark(#221d18,#f2ede4);--dim:light-dark(#665d52,#aca396);--line:light-dark(#d8d0c4,#3b3733);--hot:light-dark(#b0431a,#ff8f5a);--onhot:light-dark(#fff,#21120a);--cold:light-dark(#0b6b8c,#58b7d6);--field:#cb4778}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+main{display:grid;grid-template-columns:minmax(0,auto) minmax(300px,420px);gap:28px;max-width:1400px;margin:auto;padding:20px;justify-content:center;align-items:start}
+#stage{position:relative;width:min(calc(100vh - 40px),calc(100vw - 490px));aspect-ratio:1;background:var(--field);touch-action:none}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+#note{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:24px;color:var(--dim);pointer-events:none}
+h1{font-size:34px;line-height:1.08;font-weight:600;margin:0 0 8px;letter-spacing:-.01em}
+p{margin:0 0 14px;color:var(--dim)}
+dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin:0 0 16px;padding:14px 0;border-block:1px solid var(--line)}
+dt{font-size:13px;color:var(--dim)}dd{margin:0;font-size:21px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+button,select{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover,select:hover{border-color:var(--dim)}button.main{background:var(--hot);border-color:var(--hot);color:var(--onhot);font-weight:600;min-width:92px}
+button[aria-pressed=true]{border-color:var(--hot);color:var(--hot)}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
+.field{display:grid;grid-template-columns:118px minmax(0,1fr) 46px;gap:10px;align-items:center;min-height:44px;font-size:15px}
+.field select{width:100%;grid-column:2/4}input[type=range]{width:100%;accent-color:var(--hot)}output{font-variant-numeric:tabular-nums;color:var(--dim);text-align:right}
+#cut{width:100%;height:110px;display:block;margin:10px 0 2px}small{display:block;font-size:13px;color:var(--dim);margin-bottom:12px}
+#message{color:var(--hot);min-height:0;font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr);padding:0 0 24px}#stage{width:100vw;max-width:100vh}section{padding:0 16px}h1{font-size:30px}}
+</style></head><body>
+<main>
+<div id="stage"><canvas id="field"></canvas><canvas id="mesh"></canvas><div id="note">Starting Julia…</div></div>
+<section>
+<h1>Waves on an adaptive mesh</h1>
+<p>TreeWave solves the wave equation on TreeAMR's mesh, in this browser tab. Click the picture to drop another pulse. The boxes shrink where the wave needs resolution.</p>
+<dl>
+<div><dt>Time</dt><dd id="time">0.000</dd></div>
+<div><dt>Blocks</dt><dd id="blocks">0</dd></div>
+<div><dt>Finest in use</dt><dd id="levels">0</dd></div>
+<div><dt>Mesh cells</dt><dd id="cells">0</dd></div>
+<div><dt>Of uniform fine</dt><dd id="share">0%</dd></div>
+<div><dt>Per step</dt><dd id="speed">0 ms</dd></div>
+</dl>
+<div class="row"><button class="main" id="play" disabled>Pause</button><button id="restart" disabled>Restart</button><button id="grid" aria-pressed="true">Mesh</button><button id="trough" aria-pressed="false">Drop a trough</button></div>
+<label class="field">Finest level<select id="level"><option value="2">2, coarse and fast</option><option value="3">3</option><option value="4" selected>4, fine</option></select></label>
+<label class="field">Pulse width<input type="range" id="size" min="0.03" max="0.1" step="0.005" value="0.04"><output id="sizeOut">0.040</output></label>
+<label class="field">Speed<input type="range" id="rate" min="0.02" max="0.4" step="0.02" value="0.12"><output id="rateOut">0.12</output></label>
+<label class="field">Appearance<select id="theme"><option value="system">As the system</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+<canvas id="cut"></canvas><small id="cutLabel">The wave along the middle of the box</small>
+<div class="row"><button id="png" disabled>Save image</button><button id="csv" disabled>Save data</button><button id="video" disabled aria-pressed="false">Record video</button></div>
+<div id="message" role="status"></div>
+</section>
+</main>
+<script type="text/plain" id="loader">/*LOADER*/</script>
+<script type="text/plain" id="worker">/*WORKER*/</script>
+<script type="text/plain" id="module">/*MODULE*/</script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const field = $('field'), mesh = $('mesh'), cut = $('cut'), say = (text) => { $('message').textContent = text; };
+let latest = null, scale = 1, cutY = 0.5, playing = true, recorder = null;
+
+// The field is drawn in matplotlib's plasma, in 33 steps with the colours
+// between them interpolated: the lowest trough dark blue, zero the middle of
+// the map, the highest crest yellow. It is the same in both themes; the lines
+// are not.
+const plasma = `0d0887 220690 310596 3f049c 4c02a1 5901a5 6600a7 7201a8 7e03a8 8909a6 9511a2
+  9f1a9c a92396 b22c8e bb3587 c33e80 cb4778 d25071 d9596a e06263 e66c5c eb7555
+  f07f4f f48a48 f89441 fb9f3a fdab33 feb72d fdc328 fcd025 f9dd25 f5eb27 f0f921`
+  .split(/\s+/).map((c) => [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16)));
+const lut = new Uint8ClampedArray(3 * 512);
+for (let i = 0; i < 512; i++) {
+  const x = i / 511 * (plasma.length - 1), k = Math.min(plasma.length - 2, Math.floor(x));
+  for (let c = 0; c < 3; c++) lut[3 * i + c] = plasma[k][c] + (x - k) * (plasma[k + 1][c] - plasma[k][c]);
+}
+const palettes = {
+  dark: { axis: '#3b3733', curve: '#ff8f5a' },
+  light: { axis: '#d8d0c4', curve: '#b0431a' },
+};
+const meshLines = [.75, .62, .5, .38, .26];
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
+let palette;
+function setTheme() {
+  const choice = $('theme').value;
+  if (choice === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = choice;
+  palette = palettes[choice === 'system' ? (systemDark.matches ? 'dark' : 'light') : choice];
+  if (latest) { drawField(latest); drawMesh(latest); drawCut(latest); }
+}
+// the choice is remembered where the browser lets a page do so
+try { $('theme').value = localStorage.getItem('treewave-theme') || 'system'; } catch {}
+
+function drawField({ raster, width: w, info }) {
+  if (field.width !== w) field.width = field.height = w;
+  const c = field.getContext('2d'), image = c.createImageData(w, w), px = image.data;
+  // the colour scale follows the peak, slowly
+  const peak = Math.max(info[5], 0.01);
+  scale = peak > scale ? peak : 0.96 * scale + 0.04 * peak;
+  const gain = 1 / scale;
+  for (let j = 0, p = 0; j < w; j++) {
+    const row = (w - 1 - j) * w;         // y points up
+    for (let i = 0; i < w; i++, p += 4) {
+      const u = raster[row + i];
+      const k = 3 * Math.max(0, Math.min(511, (255.5 * (1 + gain * u)) | 0));
+      px[p] = lut[k]; px[p + 1] = lut[k + 1]; px[p + 2] = lut[k + 2]; px[p + 3] = 255;
+    }
+  }
+  c.putImageData(image, 0, 0);
+}
+
+function drawMesh({ blocks }) {
+  const s = Math.round(mesh.clientWidth * devicePixelRatio);
+  if (mesh.width !== s) mesh.width = mesh.height = s;
+  const c = mesh.getContext('2d');
+  c.clearRect(0, 0, s, s);
+  if ($('grid').getAttribute('aria-pressed') !== 'true') return;
+  c.lineWidth = 1;
+  for (let level = 0; level < 5; level++) {
+    c.strokeStyle = `rgba(255,255,255,${meshLines[level]})`;
+    c.beginPath();
+    for (let b = 0; b < blocks.length; b += 4) if (blocks[b + 3] === level) {
+      const e = blocks[b + 2] * s;
+      c.rect(Math.round(blocks[b] * s) + .5, Math.round(s - blocks[b + 1] * s - e) + .5, e, e);
+    }
+    c.stroke();
+  }
+}
+
+function drawCut({ raster, width: w }) {
+  const r = devicePixelRatio, W = Math.round(cut.clientWidth * r), H = Math.round(cut.clientHeight * r);
+  if (cut.width !== W || cut.height !== H) { cut.width = W; cut.height = H; }
+  const c = cut.getContext('2d'), row = Math.min(w - 1, Math.floor(cutY * w)) * w;
+  c.clearRect(0, 0, W, H);
+  c.strokeStyle = palette.axis; c.lineWidth = r; c.beginPath(); c.moveTo(0, H / 2); c.lineTo(W, H / 2); c.stroke();
+  c.strokeStyle = palette.curve; c.lineWidth = 2 * r; c.beginPath();
+  for (let i = 0; i < w; i++) c.lineTo(i / (w - 1) * W, H / 2 - raster[row + i] / scale * .46 * H);
+  c.stroke();
+}
+
+function show(f) {
+  latest = f; window.memoryMB = f.memory / 1048576;
+  const [t, , blocks, cells, top] = f.info, finest = Number($('level').value);
+  drawField(f); drawMesh(f); drawCut(f);
+  $('time').textContent = t.toFixed(3);
+  $('blocks').textContent = blocks;
+  $('cells').textContent = cells.toLocaleString('en');
+  $('share').textContent = Math.round(100 * blocks / (16 * 4 ** finest)) + '%';
+  $('levels').textContent = 'level ' + top;
+  $('speed').textContent = f.stepMs.toFixed(1) + ' ms';
+  if (recorder) compose();
+  send('drawn');
+}
+
+// A picture of the field with the mesh on top, for the file and the video.
+const both = document.createElement('canvas'); both.width = both.height = 960;
+function compose() {
+  const c = both.getContext('2d');
+  c.drawImage(field, 0, 0, 960, 960); c.drawImage(mesh, 0, 0, 960, 960);
+  return both;
+}
+function save(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  say(`Saved ${name} to your downloads.`);
+}
+const stamp = () => 't' + (latest ? latest.info[0] : 0).toFixed(3);
+
+// The worker: Whisk's loader and worker.js, both from this file.
+const blobUrl = (text) => URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+const source = (id) => $(id).textContent.replaceAll('<\\/script', '<' + '/script');
+let worker;
+const send = (type, rest = {}, move = []) => worker.postMessage({ type, ...rest }, move);
+const size = () => Number($('size').value);
+function restart() { scale = 1; send('init', { level: Number($('level').value), x: .5, y: .5, size: size() }); send('play', { on: playing }); }
+function setPlaying(on) { playing = on; $('play').textContent = on ? 'Pause' : 'Play'; send('play', { on }); }
+
+const replies = {
+  ready({ ms }) {
+    $('note').textContent = '';
+    window.startMs = ms;
+    for (const id of ['play', 'restart', 'png', 'csv', 'video']) $(id).disabled = false;
+    if (location.hash === '#check') send('check'); else restart();
+  },
+  frame: show,
+  points({ data, t }) {
+    const lines = [`# TreeWave on TreeAMR, t = ${t}`, 'x,y,level,u,dudt'];
+    for (let i = 0; i < data.length; i += 5) lines.push(data.subarray(i, i + 5).join(','));
+    save(new Blob([lines.join('\n') + '\n'], { type: 'text/csv' }), `treewave-${stamp()}.csv`);
+  },
+  check({ lines }) { $('note').textContent = ''; say(lines.join('\n')); window.checkLines = lines; },
+  output({ text }) { console.log(text); },
+  error({ text }) { $('note').textContent = 'The solver stopped. Reload the page to start again.'; say(text); window.failed = text; },
+};
+
+async function start() {
+  // the smallest module that has a 64-bit memory: header, then memory section
+  const memory64 = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 5, 3, 1, 4, 1]));
+  if (!memory64) { $('note').textContent = 'This browser cannot run 64-bit WebAssembly. Please use Chrome or Edge, version 137 or later.'; return; }
+  const packed = Uint8Array.from(atob($('module').textContent.trim()), (c) => c.charCodeAt(0));
+  const wasm = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  // one plain script: a page opened from a file may not start a module worker
+  worker = new Worker(blobUrl(`${source('loader')}\n{\n${source('worker')}\n}`));
+  worker.onmessage = ({ data }) => replies[data.type](data);
+  worker.onerror = (e) => replies.error({ text: e.message || 'The worker could not start.' });
+  send('load', { wasm }, [wasm]);
+}
+
+setTheme();
+systemDark.onchange = setTheme;
+$('theme').onchange = () => {
+  setTheme();
+  try { localStorage.setItem('treewave-theme', $('theme').value); } catch {}
+};
+$('play').onclick = () => setPlaying(!playing);
+$('restart').onclick = restart;
+$('level').onchange = restart;
+$('grid').onclick = $('trough').onclick = ({ target: b }) => {
+  b.setAttribute('aria-pressed', b.getAttribute('aria-pressed') !== 'true');
+  if (latest) drawMesh(latest);
+};
+$('size').oninput = () => { $('sizeOut').textContent = size().toFixed(3); };
+$('rate').oninput = () => { const value = Number($('rate').value); $('rateOut').textContent = value.toFixed(2); send('rate', { value }); };
+const place = (e) => { const r = mesh.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, 1 - (e.clientY - r.top) / r.height].map((v) => Math.max(0, Math.min(.9999, v))); };
+mesh.onclick = (e) => {
+  if (!latest) return;
+  const [x, y] = place(e);
+  send('pulse', { x, y, size: size(), amplitude: $('trough').getAttribute('aria-pressed') === 'true' ? -1 : 1 });
+};
+mesh.onpointermove = (e) => { cutY = place(e)[1]; $('cutLabel').textContent = `The wave along y = ${cutY.toFixed(2)}, under the pointer`; if (latest && !playing) drawCut(latest); };
+mesh.onpointerleave = () => { cutY = .5; $('cutLabel').textContent = 'The wave along the middle of the box'; if (latest && !playing) drawCut(latest); };
+$('png').onclick = () => compose().toBlob((b) => save(b, `treewave-${stamp()}.png`));
+$('csv').onclick = () => send('points');
+$('video').onclick = () => {
+  if (recorder) { recorder.stop(); return; }
+  compose();
+  const parts = [];
+  recorder = new MediaRecorder(both.captureStream(30), { mimeType: 'video/webm', videoBitsPerSecond: 8e6 });
+  recorder.ondataavailable = (e) => parts.push(e.data);
+  recorder.onstop = () => { recorder = null; $('video').textContent = 'Record video'; $('video').setAttribute('aria-pressed', false); save(new Blob(parts, { type: 'video/webm' }), 'treewave.webm'); };
+  recorder.start(1000);
+  $('video').textContent = 'Stop recording'; $('video').setAttribute('aria-pressed', true);
+};
+new ResizeObserver(() => { if (latest) { drawMesh(latest); drawCut(latest); } }).observe($('stage'));
+start().catch((e) => replies.error({ text: String(e) }));
+}
+</script></body></html>

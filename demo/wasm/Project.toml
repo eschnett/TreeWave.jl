@@ -1,0 +1,16 @@
+# The browser demo has an environment of its own, as the viewers in `bin/` do:
+# `julia --project=demo/wasm demo/wasm/src/check.jl` works from a fresh
+# checkout. TreeAMR's version is the root project's `[compat]`, reached through
+# the `TreeWave` source, and is not named here. KernelAbstractions is bounded
+# more tightly than there, because `src/hostkernels.jl` uses its internals.
+
+[deps]
+KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
+TreeAMR = "91bc416d-811c-44c1-9bc4-b9c8bbdbbd08"
+TreeWave = "6acacbb1-3a21-4f63-beb8-8f5fda648e50"
+
+[sources]
+TreeWave = {path = "../.."}
+
+[compat]
+KernelAbstractions = "0.10.11"
