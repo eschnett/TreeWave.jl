@@ -523,6 +523,8 @@ package.
   it before it was merged.
 - *Appearance.* It was drawn in a diverging map of its own at first; Erik
   asked for a light mode and for plasma.
+- The version went from 0.2.0 to 0.2.1 with it (2027-01-01): no name of the
+  package changes, and the TreeAMR bound rises within the `0.4` series.
 
 ## Tests
 
