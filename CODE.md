@@ -54,6 +54,7 @@ milestones M5–M8, named below by number, were.
   - [What it buys on this hardware, and what it does not](#what-it-buys-on-this-hardware-and-what-it-does-not)
   - [Reproducing it](#reproducing-it)
 - [Driving a run from a script](#driving-a-run-from-a-script)
+- [In a web browser](#in-a-web-browser)
 - [File layout](#file-layout)
 - [Tests](#tests)
   - [Tiers](#tiers)
@@ -1749,6 +1750,36 @@ every chunk, and `test/device_tests.jl` compares a device run with the
 host run — without a loop of their own. Left `nothing`, no driver stores
 an intermediate solution.
 
+## In a web browser
+
+[`demo/wasm/`](demo/wasm/README.md) is a proof of concept: the blast wave on
+its adapting mesh, compiled to WebAssembly with
+[Whisk](https://github.com/SimonDanisch/Whisk.jl) and drawn in the page while
+it runs. Like the viewers it owns its run, and takes the right-hand side, the
+initial data and the criterion from this package. It is not part of the package,
+and neither the suite nor CI runs it. What it had to settle:
+
+- **Kernels run as plain Julia loops.** A module has neither PoCL nor a
+  compiler, so `src/hostkernels.jl` there redirects KernelAbstractions'
+  `CPU()` launches to a loop compiled ahead of time. PoCL stays a
+  dependency and is never called. Redirecting another package's backend is
+  acceptable in a program only; a backend type of its own is
+  [TreeAMR.jl#86](https://github.com/eschnett/TreeAMR.jl/issues/86)
+  **(proposed)**.
+- **TreeAMR is 0.4.6 or later**, the first release without calls that need
+  a compiler at run time. The demo uses its public names only.
+- **The module holds only the methods the warm-up reached**, and a missing
+  one ends the run. So the demo calls `refine_mark` itself rather than
+  `refine_flags`, whose vector has an element type that depends on the
+  verdicts, and its warm-up drops random pulses.
+- **It has its own RK4**, to advance a few steps at a time; the drivers'
+  `solve` has not been tried there **(open)**.
+- **The thresholds are not the calibrated ones**: `coarsen_tol = 0.1` and
+  `ε = 0.02` let the faint wake go, for the picture. Measure nothing with it.
+
+The fixed run of `src/check.jl` there gives the same blocks, regrids and
+peak values in Chrome as in native Julia, and sums equal to 13 digits.
+
 ## File layout
 
 | file | contents |
@@ -1793,6 +1824,7 @@ an intermediate solution.
 | `bin/benchmark.jl` | the benchmark's CLI — the one script in `bin/` that uses the *package* environment, since it needs no CairoMakie |
 | `bin/benchmark.sbatch` | the thread and page-placement sweep; a SLURM job and an ordinary shell script at once |
 | `bin/backend.jl` | `--backend=`, shared by all three scripts: loads a device package on demand and runs the work in the world that load created |
+| `demo/wasm/` | the blast wave in a web browser: the program, the page and the build (own environment) — see In a web browser |
 | `.github/workflows/CI.yml` | the quick tier on a pull request and on `main`, in two jobs; on a schedule the gate tier, once more for coverage, and a job that renders the figures on both layouts — see Tests |
 
 `bin/visualize.jl` draws four panels per 1D case — the solution, the
@@ -1835,9 +1867,10 @@ Julia 1.13 is the floor, and the only version CI tests. Who raised it to
 1.13, when and why, and what it was before, is in
 [HISTORY.md](HISTORY.md#the-julia-floor).
 
-TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.4"` — the `0.4`
-series, not a pin to one release — with `KernelAbstractions = "0.10"`
-beside it. 0.4 is the release that moves to KernelAbstractions 0.10,
+TreeAMR is an ordinary `[compat]` bound, `TreeAMR = "0.4.6"` — the `0.4`
+series from there on, not a pin to one release — with
+`KernelAbstractions = "0.10"` beside it. 0.4.6 is what the browser demo
+needs ([In a web browser](#in-a-web-browser)). 0.4 is the release that moves to KernelAbstractions 0.10,
 whose CPU backend compiles every kernel as device code ([Callbacks become
 kernel arguments](#callbacks-become-kernel-arguments)); its API is
 0.3's, which brought closed blocks, `isunified` and the shared test

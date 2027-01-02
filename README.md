@@ -57,6 +57,10 @@ julia --project=bin bin/visualize2d.jl         # the blast wave and its mesh
 julia -t auto --project=. bin/benchmark.jl     # where the time goes
 ```
 
+The blast wave also runs in a web browser, drawn live on its adapting mesh:
+[demo/wasm](demo/wasm/README.md) has the program, the page and how to build
+them.
+
 ## Threads and devices
 
 It runs threaded with nothing to configure: start Julia with `-t` and

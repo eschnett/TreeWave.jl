@@ -361,6 +361,9 @@ Match TreeAMR's style, since the two are read together:
   `bin/figure2d.jl`. A change to a driver's run is a change to its
   script too: nothing in the suite or CI compares them ("Driving a run
   from a script").
+- **`demo/wasm/` is a program of its own** (`CODE.md`, "In a web
+  browser"): nothing in the suite or CI runs it. Its `README.md` has the
+  build.
 - `bin/output/` is gitignored; the viewer writes PNGs there.
 - **TreeAMR and TreeMultiPatch both come from General**, bounded by
   `[compat]` alone; `bin/` inherits both bounds through its path to the
